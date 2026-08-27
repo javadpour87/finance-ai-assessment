@@ -29,3 +29,11 @@ The launcher prints the correct local or GitHub Codespaces URLs. The backend `/d
 ## Assessment demo UI
 
 After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow. The page shows the research mode, RAG count, market-data count, recent-news count, macro-source count, total web evidence, search queries, evidence snippets, and citations. Without a key it performs credential-free current research + RAG; with a reviewer-supplied Google Gemini API key it first attempts Gemini Google Search grounding. Offline self-contained RAG is only the final network-unavailable fallback.
+
+## Architecture review PDF
+
+A visual architecture and engineering companion is included at:
+
+`docs/Amir-Javadpour-FinPilot-Architecture-Review.pdf`
+
+The complete written rationale and task mapping remain in `ASSESSMENT.md`.
