@@ -26,3 +26,11 @@ def test_assessment_demo_credentials_are_login_schema_valid():
 
     login = LoginRequest(email="demo@finpilot.ai", password="DemoPass123!")
     assert str(login.email) == "demo@finpilot.ai"
+
+
+def test_portfolio_slashless_alias_is_exposed_for_codespaces_proxy():
+    from main import app
+
+    paths = {route.path for route in app.routes}
+    assert "/api/v1/portfolios" in paths
+    assert "/api/v1/portfolios/" in paths

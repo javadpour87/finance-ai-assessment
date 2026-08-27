@@ -62,6 +62,27 @@ async def get_portfolios(
     )
     return result.scalars().all()
 
+
+
+# Codespaces/Next.js rewrites may normalize away a trailing slash.  Expose
+# slashless aliases so browser requests never receive a redirect to
+# http://127.0.0.1:8000 (which would point at the user's own machine).
+@router.get("", response_model=List[Portfolio], include_in_schema=False)
+async def get_portfolios_no_slash(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await get_portfolios(db=db, current_user=current_user)
+
+
+@router.post("", response_model=Portfolio, status_code=status.HTTP_201_CREATED, include_in_schema=False)
+async def create_portfolio_no_slash(
+    portfolio: PortfolioCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await create_portfolio(portfolio=portfolio, db=db, current_user=current_user)
+
 @router.get("/{portfolio_id}", response_model=Portfolio)
 async def get_portfolio(
     portfolio_id: int,

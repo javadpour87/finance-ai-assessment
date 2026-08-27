@@ -469,3 +469,9 @@ If Gemini is unavailable or `GEMINI_API_KEY` is not configured, the agent return
 # Deliberately Not Implemented in This Time-box
 
 To preserve scope and maintainability, this submission does **not** introduce a new multi-agent framework, replace the vector database, rebuild the frontend, or add a large compliance subsystem. Those are roadmap items, not prerequisites for the requested feature. The implementation instead addresses the highest-risk boundaries around ownership, provenance, grounding and integration with the existing architecture.
+
+## Reviewer UI Integration
+
+For presentation and manual verification, the existing Next.js application now exposes a dedicated **Investment Strategy** workspace at `/investment-strategy`. It uses the same authenticated portfolio data and calls the exact required `POST /agents/investment-strategy` endpoint. The page displays the investment profile inputs, grounding status, fact/insight/consideration separation, evidence IDs, assumptions, limitations, and the fixed decision-support disclaimer.
+
+The Portfolio reviewer route is intentionally lightweight: it reads stored authenticated holdings without triggering live market-data enrichment or chart engines. This keeps the demo responsive while leaving the production portfolio engines and recommendation-grade strategy path intact. A slashless `/api/v1/portfolios` alias is also exposed because the Next.js same-origin rewrite can normalize away trailing slashes; avoiding FastAPI's redirect prevents a browser from being redirected toward `127.0.0.1:8000` outside the Codespace.

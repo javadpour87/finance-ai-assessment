@@ -125,8 +125,17 @@ LOGIN_JSON="$(curl -fsS -X POST http://localhost:8000/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d "{\"email\":\"$FINPILOT_DEMO_EMAIL\",\"password\":\"$FINPILOT_DEMO_PASSWORD\"}")"
 ACCESS_TOKEN="$(printf '%s' "$LOGIN_JSON" | .venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
-PORTFOLIO_ID="$(curl -fsS http://localhost:8000/api/v1/portfolios/ \
-  -H "Authorization: Bearer $ACCESS_TOKEN" | \
+# Verify the slashless route used by the Next.js same-origin proxy.  A redirect
+# here would leak localhost:8000 to the browser and make the Portfolio UI hang.
+PORTFOLIO_LIST_CODE="$(curl -sS -o /tmp/finpilot_portfolios.json -w '%{http_code}' \
+  http://localhost:8000/api/v1/portfolios \
+  -H "Authorization: Bearer $ACCESS_TOKEN")"
+if [ "$PORTFOLIO_LIST_CODE" != "200" ]; then
+  echo "ERROR: Slashless portfolio route returned HTTP $PORTFOLIO_LIST_CODE." >&2
+  cat /tmp/finpilot_portfolios.json >&2 || true
+  exit 1
+fi
+PORTFOLIO_ID="$(cat /tmp/finpilot_portfolios.json | \
   .venv/bin/python -c 'import json,sys; d=json.load(sys.stdin); items=d if isinstance(d,list) else d.get("items",[]); p=next((x for x in items if x.get("name")=="Assessment Demo Portfolio"), items[0] if items else None); print(p["id"] if p else "")')"
 if [ -z "$PORTFOLIO_ID" ]; then
   echo "ERROR: Seeded demo portfolio was not found." >&2
@@ -178,15 +187,17 @@ cat <<INFO
 ======================================================================
   FinPilot assessment demo is READY.
 
-  App:       $FRONTEND_ORIGIN
-  API docs:  $BACKEND_ORIGIN/docs
-  Smoke UI:  $BACKEND_ORIGIN/demo
+  App:                 $FRONTEND_ORIGIN
+  Portfolio demo:      $FRONTEND_ORIGIN/portfolio
+  Investment Strategy: $FRONTEND_ORIGIN/investment-strategy
+  API docs:            $BACKEND_ORIGIN/docs
+  Smoke UI:            $BACKEND_ORIGIN/demo
 
   Test user: $FINPILOT_DEMO_EMAIL
   Password:  $FINPILOT_DEMO_PASSWORD
 
-  The Smoke UI exercises the real login + portfolio +
-  POST /agents/investment-strategy flow without requiring Gemini keys.
+  Use "Investment Strategy" in the sidebar to run the exact
+  POST /agents/investment-strategy assessment flow.
 ======================================================================
 INFO
 

@@ -23,3 +23,7 @@ The launcher prints the correct local or GitHub Codespaces URLs. The backend `/d
 - No external Gemini or market-data key is required for the reviewer smoke path.
 - Without trusted external market-data providers, the strategy intentionally returns `grounding_status=limited` rather than presenting mock data as live evidence.
 - The final ZIP intentionally includes `.git` because the assessment requires Git history.
+
+## Assessment demo UI
+
+After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow from the browser. The Portfolio page is intentionally lightweight and uses authenticated stored holdings only, so the demo does not depend on slow third-party market APIs or chart rendering.

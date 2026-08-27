@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 const navItems = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Portfolio', href: '/portfolio', icon: Briefcase },
+  { name: 'Investment Strategy', href: '/investment-strategy', icon: Bot },
   { name: 'Market', href: '/market', icon: LineChart },
   { name: 'Analysis', href: '/analysis', icon: Search },
   { name: 'Documents', href: '/documents', icon: FileText },

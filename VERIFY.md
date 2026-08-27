@@ -70,3 +70,7 @@ Post-change checks in the final package:
 - `feature/payment` contains `payment.txt`: **pass**.
 
 The underlying verified source snapshot already recorded **12 passing backend tests** and a real HTTP login/portfolio/strategy smoke test. The final launcher repeats those tests with the project's pinned dependencies in a normal checkout/Codespace before the UI is allowed to start.
+
+## Assessment demo UI
+
+After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow from the browser. The Portfolio page is intentionally lightweight and uses authenticated stored holdings only, so the demo does not depend on slow third-party market APIs or chart rendering.
