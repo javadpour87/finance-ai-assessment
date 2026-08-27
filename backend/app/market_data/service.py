@@ -59,6 +59,76 @@ class MarketDataService:
             raise last_exception
         return None
 
+
+    async def _fetch_with_source(self, func_name: str, providers: List[ProviderInterface], *args, **kwargs):
+        """Fetch from non-mock providers and return (result, provider_name).
+
+        This is used for recommendation-grade evidence where silent fallback to
+        deterministic MockAdapter data would be unsafe.
+        """
+        real_providers = [p for p in providers if not isinstance(p, MockAdapter)]
+        last_exception = None
+        for provider in real_providers:
+            try:
+                func = getattr(provider, func_name)
+                result = await func(*args, **kwargs)
+                if result is not None and (not isinstance(result, list) or len(result) > 0):
+                    return result, provider.__class__.__name__
+            except Exception as exc:
+                last_exception = exc
+                logger.warning(
+                    "Trusted provider %s failed for %s: %s",
+                    provider.__class__.__name__, func_name, exc
+                )
+        if last_exception:
+            logger.info("No trusted provider succeeded for %s", func_name)
+        return None, None
+
+    @staticmethod
+    def _dump_provider_value(value):
+        if value is None:
+            return None
+        if isinstance(value, list):
+            return [v.model_dump(mode="json") if hasattr(v, "model_dump") else v for v in value]
+        return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+
+    async def get_trusted_valuation_context(self, ticker: str) -> dict:
+        """Fetch quote/profile from real providers only for portfolio-wide valuation."""
+        ticker = ticker.upper()
+        quote, quote_source = await self._fetch_with_source(
+            "get_quote", [self.finnhub, self.fmp, self.alpha_vantage], ticker
+        )
+        profile, profile_source = await self._fetch_with_source(
+            "get_company_profile", [self.fmp, self.finnhub, self.alpha_vantage], ticker
+        )
+        return {
+            "ticker": ticker,
+            "quote": self._dump_provider_value(quote),
+            "profile": self._dump_provider_value(profile),
+            "sources": {"quote": quote_source, "profile": profile_source},
+        }
+
+    async def get_trusted_company_context(self, ticker: str, news_limit: int = 3) -> dict:
+        """Return company/market/news evidence without using MockAdapter fallback."""
+        ticker = ticker.upper()
+        valuation = await self.get_trusted_valuation_context(ticker)
+        ratios, ratios_source = await self._fetch_with_source(
+            "get_financial_ratios", [self.fmp, self.finnhub], ticker
+        )
+        news, news_source = await self._fetch_with_source(
+            "get_market_news", [self.finnhub, self.alpha_vantage, self.fmp], ticker, news_limit
+        )
+        return {
+            **valuation,
+            "ratios": self._dump_provider_value(ratios) or [],
+            "news": self._dump_provider_value(news) or [],
+            "sources": {
+                **valuation["sources"],
+                "ratios": ratios_source,
+                "news": news_source,
+            },
+        }
+
     async def get_company_profile(self, ticker: str) -> Optional[CompanyProfile]:
         cache_key = f"md:profile:{ticker.upper()}"
         cached = await self.cache.get(cache_key, CompanyProfile)
