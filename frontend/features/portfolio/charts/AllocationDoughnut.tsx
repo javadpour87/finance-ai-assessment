@@ -23,9 +23,13 @@ export function AllocationDoughnut() {
         <CardTitle className="text-lg font-semibold">Asset Allocation</CardTitle>
       </CardHeader>
       <CardContent className="flex-1 w-full min-h-0 relative">
-        {isLoading || !data ? (
+        {isLoading ? (
           <div className="absolute inset-0 flex items-center justify-center">
             <Skeleton className="h-48 w-48 rounded-full" />
+          </div>
+        ) : !data || data.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            No allocation data yet. Add holdings to populate this chart.
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">

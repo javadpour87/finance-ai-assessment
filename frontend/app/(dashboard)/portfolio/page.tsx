@@ -5,8 +5,6 @@ import { PortfolioGrowthChart } from '@/features/portfolio/charts/PortfolioGrowt
 import { AllocationDoughnut } from '@/features/portfolio/charts/AllocationDoughnut';
 import { HoldingsTable } from '@/features/portfolio/tables/HoldingsTable';
 import { RiskHeatmap } from '@/features/portfolio/charts/RiskHeatmap';
-import { PortfolioAIInsights } from '@/features/portfolio/components/PortfolioAIInsights';
-import { PortfolioNews } from '@/features/portfolio/components/PortfolioNews';
 
 export const metadata: Metadata = {
   title: 'Portfolio | FinPilot AI',
@@ -23,10 +21,6 @@ export default function PortfolioPage() {
         <AllocationDoughnut />
       </div>
       <HoldingsTable />
-      <div className="grid gap-8 grid-cols-1 lg:grid-cols-3">
-        <PortfolioAIInsights />
-        <PortfolioNews />
-      </div>
       <RiskHeatmap />
     </div>
   );

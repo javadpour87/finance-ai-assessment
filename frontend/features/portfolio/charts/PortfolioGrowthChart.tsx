@@ -20,11 +20,15 @@ export function PortfolioGrowthChart() {
         <CardTitle className="text-lg font-semibold">Portfolio Growth</CardTitle>
       </CardHeader>
       <CardContent className="flex-1 min-h-0 w-full px-2 pb-4">
-        {isLoading || !data ? (
+        {isLoading ? (
           <div className="h-full w-full flex items-end space-x-2 p-4">
             {Array.from({length: 12}).map((_, i) => (
               <Skeleton key={i} className="w-full" style={{ height: `${20 + ((i * 23) % 80)}%` }} />
             ))}
+          </div>
+        ) : !data || data.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            No performance history yet.
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">

@@ -14,45 +14,36 @@ export function RiskHeatmap() {
     return <WidgetError title="Heatmap Error" message="Failed to load risk heatmap." onRetry={refetch} />;
   }
 
+  const safeData = (data ?? []).filter(
+    (item) => Number.isFinite(item.value) && item.value > 0
+  );
+
   const getOption = () => {
-    if (!data) return {};
-
-    const maxVal = Math.max(...data.map(d => d.value));
-
+    const maxVal = Math.max(1, ...safeData.map((d) => d.value));
     return {
+      animation: false,
       tooltip: {
         position: 'top',
-        formatter: (params: any) => `${params.name}: ${params.value}%`
+        formatter: (params: any) => `${params.name}: ${params.value}%`,
       },
       visualMap: {
         min: 0,
         max: maxVal,
-        calculable: true,
+        calculable: false,
         orient: 'horizontal',
         left: 'center',
         bottom: '0%',
-        inRange: {
-          color: ['#cde4fa', '#4f46e5', '#312e81']
-        }
+        inRange: { color: ['#cde4fa', '#4f46e5', '#312e81'] },
       },
       series: [{
         name: 'Risk Map',
         type: 'treemap',
-        visibleMin: 300,
-        label: {
-          show: true,
-          formatter: '{b}'
-        },
-        itemStyle: {
-          borderColor: 'transparent'
-        },
+        label: { show: true, formatter: '{b}' },
+        itemStyle: { borderColor: 'transparent' },
         roam: false,
         nodeClick: false,
-        data: data.map(item => ({
-          name: item.name,
-          value: item.value
-        }))
-      }]
+        data: safeData.map((item) => ({ name: item.name, value: item.value })),
+      }],
     };
   };
 
@@ -62,15 +53,21 @@ export function RiskHeatmap() {
         <CardTitle className="text-lg font-semibold">Sector Exposure</CardTitle>
       </CardHeader>
       <CardContent className="flex-1 w-full min-h-0 relative">
-        {isLoading || !data ? (
+        {isLoading ? (
           <div className="absolute inset-0 flex items-center justify-center p-4">
             <Skeleton className="h-full w-full rounded-md" />
+          </div>
+        ) : safeData.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
+            No sector exposure data yet. Add holdings to populate this chart.
           </div>
         ) : (
           <ReactECharts
             option={getOption()}
+            notMerge
+            lazyUpdate
             style={{ height: '100%', width: '100%' }}
-            opts={{ renderer: 'svg' }}
+            opts={{ renderer: 'canvas' }}
           />
         )}
       </CardContent>

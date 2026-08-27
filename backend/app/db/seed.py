@@ -58,6 +58,15 @@ async def seed_database() -> None:
                 )
                 db.add(user)
                 await db.flush()
+            else:
+                # Local assessment runs must be reproducible even if an earlier
+                # database contains this demo email with a different password.
+                user.hashed_password = get_password_hash(password)
+                user.is_active = True
+                user.is_verified = True
+                if standard_role is not None:
+                    user.role_id = standard_role.id
+                await db.flush()
 
             portfolio_result = await db.execute(
                 select(Portfolio).where(

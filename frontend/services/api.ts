@@ -1,7 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '@/store/auth';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/backend';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -9,6 +9,7 @@ export const apiClient = axios.create({
     'Content-Type': 'application/json',
   },
   withCredentials: true,
+  timeout: 8000,
 });
 
 let isRefreshing = false;
@@ -31,7 +32,13 @@ const processQueue = (error: any, token: string | null = null) => {
 
 // Request Interceptor to attach JWT
 apiClient.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    // Persisted auth may still be rehydrating immediately after a hard refresh.
+    // Rehydrate before protected requests so we never race the JWT restore.
+    if (typeof window !== 'undefined' && !useAuthStore.getState().isHydrated) {
+      await useAuthStore.persist.rehydrate();
+    }
+
     const token = useAuthStore.getState().accessToken;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

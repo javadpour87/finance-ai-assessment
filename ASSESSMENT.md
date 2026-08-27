@@ -1,5 +1,7 @@
 # FinPilot AI Engineer Technical Assessment
 
+**Prepared by: Amir Javadpour**
+
 ## Executive Summary
 
 This submission extends the existing FinPilot architecture rather than replacing it. The main implementation is a grounded **Investment Strategy Agent** for long-term portfolio decision support. The change also hardens AI tool authorization, prevents recommendation-grade flows from silently using mock market data, centralizes structured LLM generation behind the AI Gateway, propagates per-agent temperature configuration, and adds targeted tests for ownership and grounding behavior.
@@ -233,6 +235,10 @@ The current keyword search is described as a basic BM25-like mock but is actuall
 
 `GeminiEmbedder` uses a neutral vector only when the AI provider is intentionally unconfigured for the local assessment fallback, allowing lexical retrieval to continue without noisy SDK failures. In configured production environments, embedding failures should be surfaced and monitored rather than silently treated as high-quality semantic evidence. Embedding model choice should be benchmarked on a finance-domain retrieval set rather than chosen only by convenience.
 
+### Hybrid Search
+
+Yes. I would keep a **hybrid search** architecture rather than relying on vectors alone. Semantic vector search is useful for conceptually similar finance language, while BM25/full-text retrieval is stronger for exact tickers, filing terms, ratios, dates, product names, and quoted phrases. The two candidate lists should be fused with RRF after tenant/metadata filtering. This preserves recall across both semantic and exact-match queries and provides graceful degradation when embeddings are unavailable.
+
 ### Reranking
 
 There is no cross-encoder/LLM reranking stage after RRF. Retrieve a larger candidate set, rerank, then pass only the strongest evidence to generation.
@@ -289,7 +295,7 @@ Use multiple layers rather than relying only on a prompt:
 
 ## RAG Evaluation
 
-Create a retained finance-domain golden set with expected relevant chunks and supported answers. Measure at least:
+Create a retained finance-domain golden set with expected relevant chunks and supported answers. In particular, track **retrieval recall** (for example Recall@k) so missing relevant evidence is visible rather than hidden by generation quality. Measure at least:
 
 | Layer | Metrics |
 |---|---|

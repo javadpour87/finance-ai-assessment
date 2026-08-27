@@ -118,6 +118,32 @@ if ! curl -fsS http://localhost:8000/openapi.json >/dev/null 2>&1; then
   exit 1
 fi
 
+# Verify the documented demo credentials and the exact assessment endpoint
+# before the browser UI is started. This catches stale DB/password problems.
+echo "→ Running end-to-end backend smoke test…"
+LOGIN_JSON="$(curl -fsS -X POST http://localhost:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$FINPILOT_DEMO_EMAIL\",\"password\":\"$FINPILOT_DEMO_PASSWORD\"}")"
+ACCESS_TOKEN="$(printf '%s' "$LOGIN_JSON" | .venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')"
+PORTFOLIO_ID="$(curl -fsS http://localhost:8000/api/v1/portfolios/ \
+  -H "Authorization: Bearer $ACCESS_TOKEN" | \
+  .venv/bin/python -c 'import json,sys; d=json.load(sys.stdin); items=d if isinstance(d,list) else d.get("items",[]); p=next((x for x in items if x.get("name")=="Assessment Demo Portfolio"), items[0] if items else None); print(p["id"] if p else "")')"
+if [ -z "$PORTFOLIO_ID" ]; then
+  echo "ERROR: Seeded demo portfolio was not found." >&2
+  exit 1
+fi
+STRATEGY_CODE="$(curl -sS -o /tmp/finpilot_strategy_smoke.json -w '%{http_code}' \
+  -X POST http://localhost:8000/agents/investment-strategy \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"portfolio_id\":$PORTFOLIO_ID,\"profile\":{\"risk_tolerance\":\"moderate\",\"time_horizon_years\":15,\"primary_goal\":\"retirement\",\"liquidity_needs\":\"low\",\"constraints\":[]},\"question\":\"How should I think about diversification for the next 15 years?\",\"max_research_holdings\":3}")"
+if [ "$STRATEGY_CODE" != "200" ]; then
+  echo "ERROR: Investment Strategy smoke test returned HTTP $STRATEGY_CODE." >&2
+  cat /tmp/finpilot_strategy_smoke.json >&2 || true
+  exit 1
+fi
+echo "   Backend end-to-end smoke test: PASS"
+
 # --- Frontend setup ----------------------------------------------------------
 cd "$ROOT/frontend"
 if [ ! -f "node_modules/.finpilot-dependencies-ok" ] || [ package-lock.json -nt "node_modules/.finpilot-dependencies-ok" ]; then
@@ -125,7 +151,8 @@ if [ ! -f "node_modules/.finpilot-dependencies-ok" ] || [ package-lock.json -nt 
   npm ci
   touch node_modules/.finpilot-dependencies-ok
 fi
-printf 'NEXT_PUBLIC_API_URL=%s\n' "$BACKEND_ORIGIN" > .env.local
+printf 'NEXT_PUBLIC_API_URL=/backend\n' > .env.local
+rm -rf .next
 
 echo "→ Starting frontend on http://localhost:3000 …"
 npm run dev &
