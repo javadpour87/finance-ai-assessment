@@ -142,6 +142,8 @@ async def test_strategy_is_grounded_and_excludes_mock_market_data(db_session):
     assert {"PROFILE", "PORTFOLIO", "ANALYTICS"}.issubset(source_ids)
     assert not any(source.category in {"market", "company", "news"} for source in response.sources)
     assert response.grounding_status == "limited"
+    assert response.research_trace.mode == "portfolio-only"
+    assert response.research_trace.rag_chunks_retrieved == 0
     assert any("trusted live quotes" in item for item in response.limitations)
     assert all(
         "unsupported sentence" not in finding.statement.lower()
@@ -222,7 +224,8 @@ async def test_strategy_degrades_to_deterministic_fallback_when_llm_unavailable(
 
     response = await agent.analyze(db_session, user1.id, request)
     assert response.grounding_status == "limited"
-    assert "deterministic evidence mode" in response.executive_summary.statement
+    assert response.research_trace.synthesis == "deterministic-fallback"
+    assert "deterministic synthesis fallback" in response.executive_summary.statement
     assert response.asset_allocation
     assert response.risk
     assert any(item.kind == "consideration" for item in response.asset_allocation)
@@ -247,3 +250,59 @@ async def test_strategy_blocks_injection_in_profile_fields(db_session):
     with pytest.raises(FinPilotException) as exc:
         await agent.analyze(db_session, user1.id, request)
     assert exc.value.status_code == 403
+
+
+class FakeWebResearcher:
+    async def search(self, *, api_key: str, query: str):
+        from app.agents.google_search_research import GoogleResearchResult, WebCitation
+
+        assert api_key == "test-google-key"
+        assert "Google Search" in query
+        return GoogleResearchResult(
+            text="Current public research context for AAA and BBB was retrieved for the long-term review.",
+            citations=[WebCitation(title="Example primary source", url="https://example.com/research")],
+            queries=["AAA BBB long term market news"],
+            model="gemini-2.5-flash",
+        )
+
+
+@pytest.mark.asyncio
+async def test_byok_google_search_adds_live_research_without_persisting_key(db_session):
+    user1, _, p1, _ = await seed_users_and_portfolios(db_session)
+    agent = InvestmentStrategyAgent(
+        FakeGateway(),
+        NoLiveMarketData(),
+        rag_retriever=None,
+        web_researcher=FakeWebResearcher(),
+    )
+    request = InvestmentStrategyRequest(
+        portfolio_id=p1.id,
+        profile=InvestmentProfile(
+            risk_tolerance="moderate",
+            time_horizon_years=15,
+            primary_goal="retirement",
+            liquidity_needs="low",
+        ),
+        question="What current risks matter?",
+        google_api_key="test-google-key",
+    )
+
+    response = await agent.analyze(db_session, user1.id, request)
+    assert response.research_trace.mode == "live-google-search"
+    assert response.research_trace.api_key_supplied is True
+    assert response.research_trace.live_web_sources_retrieved == 1
+    assert response.research_trace.search_queries == ["AAA BBB long term market news"]
+    assert any(source.id == "GOOGLE:RESEARCH" for source in response.sources)
+    assert any(source.url == "https://example.com/research" for source in response.sources)
+    assert "test-google-key" not in response.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_offline_embedding_has_nonzero_deterministic_vector():
+    from app.document_intelligence.embedder import GeminiEmbedder
+
+    v1 = GeminiEmbedder._local_hash_embedding("VTI broad US equity diversification")
+    v2 = GeminiEmbedder._local_hash_embedding("VTI broad US equity diversification")
+    assert v1 == v2
+    assert len(v1) == 768
+    assert any(abs(x) > 0 for x in v1)

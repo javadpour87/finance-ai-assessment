@@ -20,10 +20,11 @@ The launcher prints the correct local or GitHub Codespaces URLs. The backend `/d
 
 ## Notes
 
-- No external Gemini or market-data key is required for the reviewer smoke path.
-- Without trusted external market-data providers, the strategy intentionally returns `grounding_status=limited` rather than presenting mock data as live evidence.
+- No external key is required for the reviewer smoke path: the default Strategy flow retrieves the bundled user-scoped Hybrid RAG evidence pack.
+- Reviewers can optionally paste their own Google Gemini API key in the Strategy page to run live Gemini Grounding with Google Search. The key is request-scoped and is not stored.
+- Without trusted structured quote/profile providers, deterministic valuation may still use recorded cost basis as an explicitly labeled proxy; live Google Search context is kept separate from deterministic portfolio calculations.
 - The final ZIP intentionally includes `.git` because the assessment requires Git history.
 
 ## Assessment demo UI
 
-After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow from the browser. The Portfolio page is intentionally lightweight and uses authenticated stored holdings only, so the demo does not depend on slow third-party market APIs or chart rendering.
+After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow. The page shows the research mode, RAG chunk count, live web-source count, search queries, evidence snippets, and citations. Without a key it runs self-contained RAG; with a reviewer-supplied Google Gemini API key it performs live Google Search grounding.

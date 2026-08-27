@@ -10,6 +10,7 @@ from app.ai.gateway import AIGatewayService
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.document_intelligence.retriever import HybridRetriever
+from app.demo_evidence.pack import ensure_demo_evidence_for_user
 from app.market_data.service import MarketDataService
 from app.schemas.user import UserProfileResponse
 
@@ -23,6 +24,7 @@ _strategy_agent = InvestmentStrategyAgent(
     gateway=AIGatewayService(),
     market_data_service=MarketDataService(),
     rag_retriever=rag_engine.retriever,
+    rag_seed_hook=ensure_demo_evidence_for_user,
 )
 
 

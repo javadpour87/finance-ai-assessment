@@ -8,11 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Bot, CheckCircle2, Database, Loader2, ShieldCheck } from 'lucide-react';
+import { Bot, CheckCircle2, Database, ExternalLink, KeyRound, Loader2, Search, ShieldCheck } from 'lucide-react';
 
 type Portfolio = { id: number; name: string; holdings: Array<{ ticker_symbol: string }> };
 type Finding = { kind: 'fact' | 'insight' | 'consideration'; statement: string; citations: string[] };
-type Source = { id: string; category: string; source: string; data_quality: string; as_of?: string | null; summary: string };
+type Source = { id: string; category: string; source: string; data_quality: string; as_of?: string | null; url?: string | null; summary: string };
 type Strategy = {
   portfolio_id: number;
   grounding_status: 'grounded' | 'limited';
@@ -26,6 +26,14 @@ type Strategy = {
   limitations: string[];
   sources: Source[];
   disclaimer: string;
+  research_trace: {
+    mode: 'live-google-search' | 'self-contained-rag' | 'portfolio-only';
+    api_key_supplied: boolean;
+    rag_chunks_retrieved: number;
+    live_web_sources_retrieved: number;
+    search_queries: string[];
+    synthesis: 'gemini' | 'deterministic-fallback';
+  };
 };
 
 function Findings({ title, items }: { title: string; items: Finding[] }) {
@@ -52,6 +60,7 @@ export function InvestmentStrategyWorkspace() {
   const [goal, setGoal] = useState('Retirement and long-term wealth growth');
   const [liquidity, setLiquidity] = useState<'low' | 'medium' | 'high'>('low');
   const [question, setQuestion] = useState('How should I think about diversification and risk for the next 15 years?');
+  const [googleApiKey, setGoogleApiKey] = useState('');
 
   const portfolios = useQuery({
     queryKey: ['strategy-portfolios'],
@@ -76,6 +85,8 @@ export function InvestmentStrategyWorkspace() {
         },
         question,
         max_research_holdings: 3,
+        google_api_key: googleApiKey.trim() || null,
+        enable_live_search: true,
       });
       return res.data;
     },
@@ -134,12 +145,38 @@ export function InvestmentStrategyWorkspace() {
                 <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
               </select>
             </div>
+            <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-primary" />
+                <Label htmlFor="google-gemini-key">Google Gemini API key — optional</Label>
+              </div>
+              <Input
+                id="google-gemini-key"
+                name="finpilot-google-gemini-key"
+                className="mt-2 font-mono text-xs"
+                type="password"
+                value={googleApiKey}
+                onChange={(e) => setGoogleApiKey(e.target.value)}
+                placeholder="Paste your Gemini API key for live Google Search"
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-bwignore="true"
+                spellCheck={false}
+              />
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                Bring your own key (BYOK). It is sent only with this strategy request, kept in memory, and is not stored by FinPilot.
+                With a key, the agent performs live Gemini Grounding with Google Search. Without one, it runs the self-contained RAG evidence pack.
+              </p>
+            </div>
             <div>
               <Label>Question</Label>
               <Textarea className="mt-2 min-h-28" value={question} onChange={(e) => setQuestion(e.target.value)} />
             </div>
             <Button className="w-full" size="lg" disabled={!portfolio || strategy.isPending} onClick={() => strategy.mutate()}>
-              {strategy.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Analyzing…</> : 'Generate grounded strategy'}
+              {strategy.isPending ? (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Searching + analyzing…' : 'Retrieving + analyzing…'}</>
+              ) : googleApiKey.trim() ? 'Search web + generate strategy' : 'Run RAG + generate strategy'}
             </Button>
             {strategy.isError && <p className="text-sm text-destructive">{String((strategy.error as any)?.response?.data?.message ?? (strategy.error as any)?.response?.data?.detail ?? strategy.error.message)}</p>}
           </CardContent>
@@ -150,8 +187,10 @@ export function InvestmentStrategyWorkspace() {
             <Card>
               <CardContent className="flex min-h-72 flex-col items-center justify-center p-8 text-center">
                 <ShieldCheck className="mb-4 h-10 w-10 text-primary" />
-                <h2 className="text-xl font-semibold">Ready for grounded analysis</h2>
-                <p className="mt-2 max-w-xl text-sm text-muted-foreground">Use the profile on the left and run the exact assessment endpoint. Unsupported claims are filtered, evidence IDs are validated, and missing live data is reported transparently.</p>
+                <h2 className="text-xl font-semibold">Ready for research-backed analysis</h2>
+                <p className="mt-2 max-w-xl text-sm text-muted-foreground">
+                  No key is required: the default path retrieves the bundled user-scoped RAG evidence pack. Paste your own Google Gemini API key to add live Google Search grounding and current web citations before strategy synthesis.
+                </p>
               </CardContent>
             </Card>
           ) : (
@@ -160,21 +199,51 @@ export function InvestmentStrategyWorkspace() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle>Executive summary</CardTitle>
-                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${strategy.data.grounding_status === 'grounded' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700'}`}>
-                      {strategy.data.grounding_status === 'grounded' ? 'Strategy generated · fully grounded' : 'Strategy generated · safe evidence mode'}
+                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${strategy.data.research_trace.mode === 'live-google-search' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-blue-500/10 text-blue-700'}`}>
+                      {strategy.data.research_trace.mode === 'live-google-search'
+                        ? 'Live Google Search + RAG completed'
+                        : strategy.data.research_trace.mode === 'self-contained-rag'
+                          ? 'RAG strategy generated'
+                          : 'Strategy generated'}
                     </span>
                   </div>
                 </CardHeader>
                 <CardContent>
-                  {strategy.data.grounding_status === 'limited' && (
-                    <div className="mb-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-sm leading-6 text-muted-foreground">
-                      <span className="font-semibold text-foreground">Self-contained demo mode.</span>{' '}
-                      External provider credentials are not bundled with the assessment package. The agent completed the strategy using authenticated portfolio/profile evidence and deterministic analytics, and withheld unsupported live-market claims.
-                      <span className="ml-1 text-xs">Technical status: grounding_status=&quot;limited&quot;.</span>
-                    </div>
-                  )}
+                  <div className={`mb-4 rounded-lg border p-3 text-sm leading-6 ${strategy.data.research_trace.mode === 'live-google-search' ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-blue-500/20 bg-blue-500/5'}`}>
+                    <span className="font-semibold text-foreground">
+                      {strategy.data.research_trace.mode === 'live-google-search' ? 'Live research completed.' : strategy.data.research_trace.mode === 'self-contained-rag' ? 'Self-contained RAG research completed.' : 'Portfolio evidence mode.'}
+                    </span>{' '}
+                    <span className="text-muted-foreground">
+                      {strategy.data.research_trace.mode === 'live-google-search'
+                        ? 'Gemini used Google Search grounding for current public web research, then combined it with portfolio analytics and RAG evidence.'
+                        : strategy.data.research_trace.mode === 'self-contained-rag'
+                          ? 'No external credential was required. The agent retrieved the bundled assessment research snapshots through the same user-scoped RAG pipeline.'
+                          : 'The agent completed analysis from authenticated portfolio/profile evidence and deterministic analytics.'}
+                    </span>
+                    {strategy.data.grounding_status === 'limited' && <span className="ml-1 text-xs text-muted-foreground">Technical grounding status: limited because one or more evidence classes were unavailable.</span>}
+                  </div>
                   <p className="leading-7">{strategy.data.executive_summary.statement}</p>
                   <p className="mt-3 text-xs text-muted-foreground">Evidence: {strategy.data.executive_summary.citations.join(', ') || 'none'}</p>
+                </CardContent>
+              </Card>
+
+              <Card className="border-primary/20">
+                <CardHeader><CardTitle className="flex items-center gap-2"><Search className="h-5 w-5" /> Research pipeline</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research mode</div><div className="mt-1 font-semibold">{strategy.data.research_trace.mode}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">RAG chunks retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.rag_chunks_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live web sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.live_web_sources_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Synthesis</div><div className="mt-1 font-semibold">{strategy.data.research_trace.synthesis}</div></div>
+                  </div>
+                  {strategy.data.research_trace.search_queries.length > 0 && (
+                    <div>
+                      <div className="mb-2 text-sm font-semibold">Google Search queries executed</div>
+                      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                        {strategy.data.research_trace.search_queries.map((q, i) => <li key={i}>{q}</li>)}
+                      </ul>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -188,6 +257,12 @@ export function InvestmentStrategyWorkspace() {
                       <div key={s.id} className="rounded-lg border p-3 text-sm">
                         <div className="font-semibold">[{s.id}] {s.category}</div>
                         <div className="mt-1 text-xs text-muted-foreground">{s.source} · {s.data_quality}</div>
+                        {s.url && (
+                          <a href={s.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                            Open web source <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                        <p className="mt-2 line-clamp-5 text-xs leading-5 text-muted-foreground">{s.summary}</p>
                       </div>
                     ))}
                   </div>

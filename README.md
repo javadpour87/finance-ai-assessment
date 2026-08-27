@@ -10,7 +10,7 @@ Portfolio management, market research, financial-news intelligence, wealth plann
 ./start-demo.sh
 ```
 
-The launcher installs pinned dependencies, runs backend tests before startup, initializes/seeds a clean local database, detects GitHub Codespaces URLs automatically, and starts both services. It prints a reviewer smoke-test URL (`/demo`) plus the pre-seeded account `demo@finpilot.ai` / `DemoPass123!`. See [`VERIFY.md`](./VERIFY.md).
+The launcher installs pinned dependencies, runs backend tests before startup, initializes/seeds a clean local database, detects GitHub Codespaces URLs automatically, and starts both services. Its smoke test also verifies that the Investment Strategy endpoint retrieves the bundled user-scoped RAG evidence pack. It prints a reviewer smoke-test URL (`/demo`) plus the pre-seeded account `demo@finpilot.ai` / `DemoPass123!`. See [`VERIFY.md`](./VERIFY.md).
 
 ---
 
@@ -131,4 +131,4 @@ App at http://localhost:3000.
 | `NEXT_PUBLIC_API_URL` | Yes | Backend base URL (inlined at build time). |
 ## Assessment demo UI
 
-After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow from the browser. The Portfolio page is intentionally lightweight and uses authenticated stored holdings only, so the demo does not depend on slow third-party market APIs or chart rendering.
+After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow from the browser. By default, the agent retrieves a bundled user-scoped RAG evidence pack and shows the retrieved chunks in **Research pipeline** / **Evidence & transparency**. A reviewer may optionally paste their own **Google Gemini API key** to enable live Gemini Grounding with Google Search, current web citations, and Gemini synthesis. The key is used only for that request and is not stored. The Portfolio page remains intentionally lightweight and uses authenticated stored holdings only.

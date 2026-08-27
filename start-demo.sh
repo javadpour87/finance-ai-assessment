@@ -151,7 +151,14 @@ if [ "$STRATEGY_CODE" != "200" ]; then
   cat /tmp/finpilot_strategy_smoke.json >&2 || true
   exit 1
 fi
-echo "   Backend end-to-end smoke test: PASS"
+RAG_COUNT="$(cat /tmp/finpilot_strategy_smoke.json | .venv/bin/python -c 'import json,sys; d=json.load(sys.stdin); print((d.get("research_trace") or {}).get("rag_chunks_retrieved",0))')"
+RESEARCH_MODE="$(cat /tmp/finpilot_strategy_smoke.json | .venv/bin/python -c 'import json,sys; d=json.load(sys.stdin); print((d.get("research_trace") or {}).get("mode",""))')"
+if [ "${RAG_COUNT:-0}" -lt 1 ] || [ "$RESEARCH_MODE" != "self-contained-rag" ]; then
+  echo "ERROR: Self-contained RAG smoke check failed (mode=$RESEARCH_MODE, chunks=$RAG_COUNT)." >&2
+  cat /tmp/finpilot_strategy_smoke.json >&2 || true
+  exit 1
+fi
+echo "   Backend end-to-end smoke test: PASS (RAG chunks: $RAG_COUNT)"
 
 # --- Frontend setup ----------------------------------------------------------
 cd "$ROOT/frontend"
@@ -198,6 +205,10 @@ cat <<INFO
 
   Use "Investment Strategy" in the sidebar to run the exact
   POST /agents/investment-strategy assessment flow.
+
+  Optional: paste your own Google Gemini API key in the Strategy page
+  to enable live Google Search grounding. The key is not stored.
+  Without a key, the self-contained user-scoped RAG pack is used.
 ======================================================================
 INFO
 

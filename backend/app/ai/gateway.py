@@ -21,8 +21,10 @@ from app.ai.metrics import MetricsTracker
 logger = logging.getLogger(__name__)
 
 class AIGatewayService:
-    def __init__(self):
-        self.provider = GeminiProvider()
+    def __init__(self, api_key: str | None = None):
+        # Optional request-scoped BYOK provider. The key is held only by this
+        # in-memory gateway instance and is never persisted or logged.
+        self.provider = GeminiProvider(api_key=api_key)
         self.prompt_manager = PromptManager()
         self.memory_manager = MemoryManager()
         self.tool_registry = ToolRegistry()
@@ -32,6 +34,10 @@ class AIGatewayService:
         # Register tools
         from app.ai.tools.notifications import register_notification_tools
         register_notification_tools(self.tool_registry)
+
+    def with_api_key(self, api_key: str) -> "AIGatewayService":
+        """Create an isolated gateway for a single BYOK request."""
+        return AIGatewayService(api_key=api_key)
 
     async def chat(self, session_id: str, user_input: str, system_prompt_name: str = "system_base", allowed_tools: List[str] = None, temperature: float = 0.7, tool_context: Any = None) -> str:
         start_time = time.time()

@@ -81,7 +81,9 @@ flowchart TD
     AG --> VP[User Investment Profile]
     AG --> M[Trusted Market / Company Providers]
     AG --> N[Trusted Financial News]
-    AG --> R[User-scoped RAG Retriever]
+    AG --> R[User-scoped Hybrid RAG Retriever]
+    AG --> BYOK[Optional reviewer Gemini API key]
+    BYOK --> GS[Gemini Grounding with Google Search]
 
     P --> DET[Deterministic Portfolio Engines]
     M --> DET
@@ -89,6 +91,7 @@ flowchart TD
     VP --> E
     N --> E
     R --> E
+    GS --> E
 
     E --> LLM[LLM Synthesis Only]
     LLM --> VAL[Citation + Policy Validator]
@@ -120,11 +123,31 @@ This provides graceful degradation without presenting synthetic market data as r
 
 Trusted quote/profile context is collected for all holdings to support portfolio-wide valuation. More expensive ratios/news/RAG research is limited to the largest holdings (default: 3, maximum: 5). This is an explicit cost/latency trade-off.
 
-### 5. User/profile input is separated from trusted strategy instructions
+
+### 5. The reviewer can bring a Google Gemini key for live research, but no key is required
+
+The Strategy UI exposes an **optional, request-scoped BYOK field**. If a reviewer pastes a Google Gemini API key, the backend uses Gemini **Grounding with Google Search** to retrieve current public market/company/news context and web citations before strategy synthesis. The credential is represented as `SecretStr`, is never persisted to the database, is never returned to the browser, and is held only for the lifetime of the request.
+
+If no key is supplied, the feature still demonstrates the full retrieval path through a bundled, explicitly **non-live assessment evidence pack**. The pack is cloned into the existing user-scoped RAG store, embedded with a deterministic local feature-hash fallback when Gemini embeddings are unavailable, retrieved with the existing vector + lexical RRF pipeline, and surfaced in the response as `demo-snapshot` evidence. This makes the reviewer path reproducible while clearly distinguishing snapshots from current web facts.
+
+The fallback order is therefore:
+
+1. authenticated portfolio/profile + deterministic analytics;
+2. existing trusted finance providers when configured;
+3. user-scoped uploaded-document RAG;
+4. self-contained assessment RAG pack;
+5. optional BYOK live Google Search grounding;
+6. Gemini synthesis when a model key is available;
+7. citation/policy validation;
+8. deterministic grounded synthesis fallback if the model call is unavailable.
+
+The response includes a `research_trace` showing the selected research mode, number of RAG chunks, number of live web sources, executed Google Search queries, and whether synthesis used Gemini or the deterministic fallback.
+
+### 6. User/profile input is separated from trusted strategy instructions
 
 The strategy policy and output contract are passed as a system instruction. The optional question, investment goal, constraints and retrieved evidence are treated as untrusted data; user-controlled free-text fields pass the existing safety filter before prompt assembly. This reduces prompt-injection risk without pretending that regex filtering alone is a complete production defense.
 
-### 6. Facts and generated insights are separated
+### 7. Facts and generated insights are separated
 
 Each finding contains:
 
@@ -138,7 +161,7 @@ Each finding contains:
 
 Every returned finding must reference an evidence ID actually present in the evidence bundle. Invalid or missing citations cause the finding to be removed.
 
-### 7. Retrieved text is treated as untrusted input
+### 8. Retrieved text is treated as untrusted input
 
 RAG chunks are tenant-scoped and obvious instruction-injection patterns are rejected before the chunk is included in the strategy synthesis prompt.
 
@@ -169,7 +192,9 @@ POST /api/v1/agents/investment-strategy
     "constraints": []
   },
   "question": "How should I think about diversification for the next 15 years?",
-  "max_research_holdings": 3
+  "max_research_holdings": 3,
+  "google_api_key": null,
+  "enable_live_search": true
 }
 ```
 
@@ -178,6 +203,7 @@ POST /api/v1/agents/investment-strategy
 The response includes:
 
 - `grounding_status`
+- `research_trace` (`live-google-search`, `self-contained-rag`, or `portfolio-only`)
 - grounded `executive_summary`
 - portfolio review
 - asset-allocation findings
@@ -186,7 +212,8 @@ The response includes:
 - long-term planning considerations
 - assumptions
 - limitations
-- explicit source/evidence metadata
+- explicit source/evidence metadata, including clickable Google Search URLs when BYOK live research is used
+- RAG retrieval counts and executed live-search queries
 - a fixed decision-support disclaimer
 
 ---
@@ -233,7 +260,7 @@ The current keyword search is described as a basic BM25-like mock but is actuall
 
 ### Embeddings
 
-`GeminiEmbedder` uses a neutral vector only when the AI provider is intentionally unconfigured for the local assessment fallback, allowing lexical retrieval to continue without noisy SDK failures. In configured production environments, embedding failures should be surfaced and monitored rather than silently treated as high-quality semantic evidence. Embedding model choice should be benchmarked on a finance-domain retrieval set rather than chosen only by convenience.
+`GeminiEmbedder` uses Gemini embeddings when the configured provider is available. For the credential-free assessment demo it now uses a deterministic local feature-hash vector instead of a zero vector, so the self-contained pack exercises both the vector and lexical legs of Hybrid RRF. This local fallback is explicitly a reproducibility mechanism, not a claim that feature hashing is equivalent to a production semantic embedding model. Production model choice should be benchmarked on a finance-domain retrieval set and embedding failures should be monitored.
 
 ### Hybrid Search
 
@@ -429,7 +456,7 @@ This provides a stable reviewer path even if a browser extension modifies React 
 
 If market-data keys are absent, recommendation-grade flows deliberately refuse `MockAdapter` data. The endpoint remains functional, clearly reports missing trusted live evidence, and returns `grounding_status="limited"` rather than presenting synthetic data as current market evidence.
 
-If Gemini is unavailable or `GEMINI_API_KEY` is not configured, the agent returns a deterministic evidence-only fallback built from the authenticated portfolio, investment profile and deterministic portfolio engines. It does not fabricate an LLM answer.
+If no external credential is supplied, the launcher still exercises the user-scoped Hybrid RAG path using the bundled non-live assessment evidence pack, authenticated portfolio/profile data, and deterministic portfolio analytics. If Gemini synthesis is unavailable, the response uses a deterministic grounded synthesis fallback rather than fabricating an LLM answer. A reviewer can optionally paste their own Google Gemini API key in the Strategy UI to add live Google Search grounding and current web citations; the key is request-scoped and is not stored.
 
 ---
 
@@ -438,9 +465,12 @@ If Gemini is unavailable or `GEMINI_API_KEY` is not configured, the agent return
 ### Added
 
 - `backend/app/agents/investment_strategy.py`
+- `backend/app/agents/google_search_research.py` — request-scoped BYOK Gemini Google Search grounding
+- `backend/app/demo_evidence/pack.py` — self-contained user-scoped assessment RAG pack
 - `backend/app/api/v1/agents.py`
 - `backend/app/api/demo.py` — dependency-free reviewer smoke UI
 - `backend/tests/test_investment_strategy.py`
+- `backend/tests/test_google_search_research.py`
 - `backend/tests/test_ai_infrastructure.py`
 - `backend/tests/test_routes.py`
 - `ASSESSMENT.md`

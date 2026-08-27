@@ -26,7 +26,7 @@ Open the `Smoke UI` URL printed by the launcher (backend `/demo`) and click **Ru
 3. call the exact required `POST /agents/investment-strategy` route,
 4. render the grounded response.
 
-No Gemini or market-data key is required for this smoke test. The strategy agent degrades to its deterministic evidence-only fallback and labels grounding limitations instead of fabricating live evidence.
+No Gemini or market-data key is required for this smoke test. The no-key path now seeds and retrieves a small user-scoped assessment RAG pack, verifies `research_trace.mode="self-contained-rag"` with at least one retrieved chunk, and then uses deterministic grounded synthesis if Gemini is unavailable. In the regular Strategy UI, a reviewer may optionally paste their own Google Gemini API key to add live Google Search grounding; the key is request-scoped and is not stored.
 
 ## Browser-extension note
 
@@ -71,6 +71,20 @@ Post-change checks in the final package:
 - `feature/payment` contains `payment.txt`: **pass**.
 
 The underlying verified source snapshot already recorded **12 passing backend tests** and a real HTTP login/portfolio/strategy smoke test. The final launcher repeats those tests with the project's pinned dependencies in a normal checkout/Codespace before the UI is allowed to start.
+
+## Research-path upgrade — 2026-08-27
+
+The reviewer-facing Strategy flow now demonstrates both execution modes explicitly:
+
+- **No key:** per-user self-contained research snapshots are inserted into the existing in-memory RAG store, embedded with a deterministic local feature-hash fallback when Gemini embeddings are unavailable, and retrieved through the existing vector + lexical RRF retriever.
+- **Reviewer BYOK:** an optional Google Gemini API key field enables live Gemini Grounding with Google Search. The key uses `SecretStr`, is sent only in the strategy request, is never persisted, and is not returned in the response.
+- **Research trace:** every strategy response reports research mode, RAG chunk count, live web-source count, Google Search queries, and synthesis mode.
+- **Evidence UI:** retrieved RAG snippets and live web citations are visible in the browser; live source URLs are clickable.
+- **Safe degradation:** an invalid/missing live key falls back to self-contained RAG instead of failing the strategy request.
+
+The launcher smoke gate now additionally fails startup if the no-key strategy path does not retrieve the self-contained RAG pack.
+
+Static checks performed on this upgrade in the packaging environment: Python `compileall` **pass**, `bash -n start-demo.sh` **pass**, `git diff --check` **pass**, and TypeScript transpile syntax for the changed Strategy UI **pass**. The packaging environment does not have network access to reinstall the pinned Python/npm dependency tree, so the full runtime suite is intentionally re-run by `./start-demo.sh` in the reviewer/Codespaces environment before the UI starts.
 
 ## Assessment demo UI
 
