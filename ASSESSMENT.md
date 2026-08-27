@@ -128,7 +128,9 @@ Trusted quote/profile context is collected for all holdings to support portfolio
 
 The Strategy UI exposes an **optional, request-scoped BYOK field**. If a reviewer pastes a Google Gemini API key, the backend first tries Gemini **Grounding with Google Search** and requires verified search-query metadata plus web citations before marking that path successful. The credential is represented as `SecretStr`, is never persisted to the database, is never returned to the browser, and is held only for the lifetime of the request. Because model/quota availability differs across accounts, the adapter tries the supported Flash sequence and records the model that actually succeeded. If the reviewer key is invalid, out of quota, rate-limited, or its model is unavailable, FinPilot transparently switches to the credential-free public-web research path rather than returning a canned answer or aborting the assessment flow.
 
-**No API key is required for live research.** The default path performs current public-web retrieval using multiple credential-free sources (Google News RSS with Bing/Yahoo RSS fallback plus Stooq market snapshots), then combines those live sources with the existing user-scoped RAG retriever. The bundled, explicitly non-live assessment evidence pack remains a final fallback only when outbound public-web sources are unavailable. The pack is cloned into the existing RAG store, embedded with the deterministic local feature-hash fallback when Gemini embeddings are unavailable, and retrieved through vector + lexical RRF. The response labels each source as `live`, `retrieved`, or `demo-snapshot`, so the reviewer can distinguish current web evidence from reproducible offline evidence.
+**No API key is required for live research.** The default path performs multi-layer credential-free research: current/recent headlines through Google News RSS (Bing/Yahoo RSS fallback), one-year market-history metrics through Yahoo Finance public chart data (Stooq fallback), and macro context through FRED public CSV series (10-year Treasury yield, effective fed-funds rate, and CPI). Market-history observations are converted deterministically into point-in-time price, 1m/3m/1y return, annualized volatility and max-drawdown evidence when enough history is available. These live sources are combined with the existing user-scoped RAG retriever. The bundled, explicitly non-live assessment evidence pack remains a final fallback only when outbound public-web sources are unavailable. The pack is cloned into the existing RAG store, embedded with the deterministic local feature-hash fallback when Gemini embeddings are unavailable, and retrieved through vector + lexical RRF. The response labels each source as `live`, `retrieved`, or `demo-snapshot`, so the reviewer can distinguish current web evidence from reproducible offline evidence.
+
+When external LLM synthesis is unavailable, FinPilot now uses an **evidence-driven deterministic policy engine**, not a canned paragraph. It classifies broad growth/defensive sleeves from retrieved fund evidence, computes a transparent review band from risk tolerance, horizon and liquidity needs, optionally recomputes a separate public-market weight estimate from retrieved live prices, and produces cited allocation/risk/long-term considerations. The heuristic itself is emitted as `POLICY` evidence, making the rule path auditable rather than hidden.
 
 The execution order is therefore:
 
@@ -138,10 +140,10 @@ The execution order is therefore:
 4. current web research: prefer BYOK Gemini Google Search when a usable key is supplied, otherwise use credential-free public web sources;
 5. if the supplied Gemini key is unavailable/out of quota, automatically continue with the credential-free public-web path;
 6. if outbound web access is unavailable, continue transparently with RAG-only evidence;
-7. use Gemini synthesis when available, otherwise deterministic evidence synthesis over the retrieved sources;
+7. use Gemini synthesis when available, otherwise run the evidence-driven deterministic policy engine over the same retrieved sources;
 8. citation/policy validation before returning the structured response.
 
-The response includes a `research_trace` showing the selected research mode, number of RAG chunks, number of web sources, executed search queries, and whether synthesis used Gemini or the deterministic fallback.
+The response includes a `research_trace` showing the selected research mode, RAG count, market-source count, recent-news count, macro-source count, total web evidence, executed search queries, and whether synthesis used Gemini or the deterministic policy engine.
 
 ### 6. User/profile input is separated from trusted strategy instructions
 
@@ -213,7 +215,8 @@ The response includes:
 - assumptions
 - limitations
 - explicit source/evidence metadata, including clickable Google Search URLs when BYOK live research is used
-- RAG retrieval counts and executed live-search queries
+- RAG, market, recent-news and macro retrieval counts plus executed live-search queries
+- a transparent `POLICY` evidence record used by the no-LLM deterministic policy engine
 - a fixed decision-support disclaimer
 
 ---

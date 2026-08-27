@@ -31,8 +31,11 @@ type Strategy = {
     api_key_supplied: boolean;
     rag_chunks_retrieved: number;
     live_web_sources_retrieved: number;
+    market_sources_retrieved: number;
+    news_sources_retrieved: number;
+    macro_sources_retrieved: number;
     search_queries: string[];
-    synthesis: 'gemini' | 'deterministic-fallback';
+    synthesis: 'gemini' | 'deterministic-policy-engine';
     live_model?: string | null;
     research_provider?: string | null;
     fallback_reason?: string | null;
@@ -186,8 +189,8 @@ export function InvestmentStrategyWorkspace() {
             </div>
             <Button className="w-full" size="lg" disabled={!portfolio || strategy.isPending} onClick={runStrategy}>
               {strategy.isPending ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Trying Gemini search, then public web if needed…' : 'Searching public web + retrieving RAG…'}</>
-              ) : googleApiKey.trim() ? 'Search web + generate strategy' : 'Search public web + RAG + generate'}
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Trying Gemini search, then public web if needed…' : 'Researching market, news, macro + RAG…'}</>
+              ) : googleApiKey.trim() ? 'Search web + generate strategy' : 'Research market + RAG + generate strategy'}
             </Button>
             {googleApiKey.trim() && !strategy.isPending && (
               <p className="text-xs leading-5 text-muted-foreground">
@@ -210,7 +213,7 @@ export function InvestmentStrategyWorkspace() {
                 <ShieldCheck className="mb-4 h-10 w-10 text-primary" />
                 <h2 className="text-xl font-semibold">Ready for research-backed analysis</h2>
                 <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-                  No key is required. The default path searches current public financial web sources, retrieves the bundled user-scoped RAG evidence, and combines both with authenticated portfolio analytics. A Gemini key upgrades the search path when quota is available.
+                  No key is required. The default path retrieves current market-history metrics, recent financial headlines and macro data from public sources, combines them with user-scoped RAG and authenticated portfolio analytics, then runs the deterministic policy engine if LLM synthesis is unavailable. A Gemini key upgrades the synthesis/search path when quota is available.
                 </p>
               </CardContent>
             </Card>
@@ -240,7 +243,7 @@ export function InvestmentStrategyWorkspace() {
                       {strategy.data.research_trace.mode === 'live-google-search'
                         ? 'Gemini used Google Search grounding for current public web research, then combined it with portfolio analytics and RAG evidence.'
                         : strategy.data.research_trace.mode === 'public-web-rag'
-                          ? 'The agent performed live credential-free public web research (current headlines/market snapshots), retrieved user-scoped RAG evidence, and generated the strategy from those sources.'
+                          ? 'The agent retrieved current market-history metrics, recent financial headlines and macro evidence from credential-free public sources, combined them with user-scoped RAG and portfolio analytics, and generated the strategy from the resulting evidence bundle.'
                           : strategy.data.research_trace.mode === 'self-contained-rag'
                             ? 'Outbound public web research was unavailable, so the agent transparently used the bundled user-scoped RAG evidence pack.'
                             : 'The agent completed analysis from authenticated portfolio/profile evidence and deterministic analytics.'}
@@ -259,8 +262,11 @@ export function InvestmentStrategyWorkspace() {
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research mode</div><div className="mt-1 font-semibold">{strategy.data.research_trace.mode}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">RAG chunks retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.rag_chunks_retrieved}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Web sources retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.live_web_sources_retrieved}</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Synthesis</div><div className="mt-1 font-semibold">{strategy.data.research_trace.synthesis}</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research time</div><div className="mt-1 font-semibold">{(strategy.data.research_trace.elapsed_ms / 1000).toFixed(1)} s</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Synthesis</div><div className="mt-1 font-semibold">{strategy.data.research_trace.synthesis === 'gemini' ? 'Gemini evidence synthesis' : 'Deterministic policy engine'}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Market data sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.market_sources_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Recent news sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.news_sources_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Macro sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.macro_sources_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research time</div><div className="mt-1 font-semibold">{strategy.data.research_trace.elapsed_ms < 1000 ? `${strategy.data.research_trace.elapsed_ms} ms` : `${(strategy.data.research_trace.elapsed_ms / 1000).toFixed(1)} s`}</div></div>
                     {strategy.data.research_trace.live_model && (
                       <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live Gemini model</div><div className="mt-1 font-semibold">{strategy.data.research_trace.live_model}</div></div>
                     )}

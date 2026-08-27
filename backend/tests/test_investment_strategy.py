@@ -224,8 +224,8 @@ async def test_strategy_degrades_to_deterministic_fallback_when_llm_unavailable(
 
     response = await agent.analyze(db_session, user1.id, request)
     assert response.grounding_status == "limited"
-    assert response.research_trace.synthesis == "deterministic-fallback"
-    assert "deterministic synthesis fallback" in response.executive_summary.statement
+    assert response.research_trace.synthesis == "deterministic-policy-engine"
+    assert "completed a long-horizon review" in response.executive_summary.statement
     assert response.asset_allocation
     assert response.risk
     assert any(item.kind == "consideration" for item in response.asset_allocation)
@@ -392,4 +392,61 @@ async def test_byok_failure_falls_back_to_live_public_web_research(db_session):
     assert response.research_trace.research_provider == "Google News RSS"
     assert response.research_trace.fallback_reason
     assert any(s.url == "https://example.com/current-news" for s in response.sources)
-    assert any("Current research surfaced the headline" in f.statement for f in response.portfolio_review)
+    assert any("Recent web research surfaced" in f.statement for f in response.portfolio_review)
+
+
+
+def test_policy_engine_uses_retrieved_sleeves_and_public_prices():
+    request = InvestmentStrategyRequest(
+        portfolio_id=1,
+        profile=InvestmentProfile(
+            risk_tolerance="moderate",
+            time_horizon_years=15,
+            primary_goal="retirement",
+            liquidity_needs="low",
+        ),
+    )
+    evidence = [
+        EvidenceSource(
+            id="PORTFOLIO", category="portfolio", source="portfolio", data_quality="authoritative",
+            summary='[{"ticker":"VTI","quantity":10},{"ticker":"VXUS","quantity":20},{"ticker":"BND","quantity":15}]'
+        ),
+        EvidenceSource(
+            id="DOC:VTI", category="document", source="VTI structure", data_quality="retrieved",
+            summary="VTI provides broad U.S. equity exposure."
+        ),
+        EvidenceSource(
+            id="DOC:VXUS", category="document", source="VXUS structure", data_quality="retrieved",
+            summary="VXUS provides international equity exposure."
+        ),
+        EvidenceSource(
+            id="DOC:BND", category="document", source="BND structure", data_quality="retrieved",
+            summary="BND provides broad investment-grade bond and fixed-income exposure."
+        ),
+        EvidenceSource(
+            id="PUBLIC:QUOTE:VTI:1", category="market", source="VTI live", data_quality="live",
+            summary="live", metadata={"ticker":"VTI","latest_price":300.0}
+        ),
+        EvidenceSource(
+            id="PUBLIC:QUOTE:VXUS:2", category="market", source="VXUS live", data_quality="live",
+            summary="live", metadata={"ticker":"VXUS","latest_price":70.0}
+        ),
+        EvidenceSource(
+            id="PUBLIC:QUOTE:BND:3", category="market", source="BND live", data_quality="live",
+            summary="live", metadata={"ticker":"BND","latest_price":80.0}
+        ),
+    ]
+    analytics = {
+        "valuation_basis": "recorded_cost_basis_proxy",
+        "allocation": {"top_holdings": [
+            {"ticker":"VTI","weight":51.8}, {"ticker":"VXUS","weight":24.9}, {"ticker":"BND","weight":23.3}
+        ]},
+        "risk": {},
+    }
+    policy = InvestmentStrategyAgent._policy_evidence(request, evidence, analytics)
+    assert policy.id == "POLICY"
+    assert policy.metadata["weight_basis"] == "public_market_estimate"
+    assert policy.metadata["sleeve_classification"] == {"VTI":"growth", "VXUS":"growth", "BND":"defensive"}
+    assert policy.metadata["estimated_growth_pct"] > 70
+    assert policy.metadata["estimated_defensive_pct"] > 20
+    assert policy.metadata["alignment"] in {"within-policy-band", "above-policy-band"}
