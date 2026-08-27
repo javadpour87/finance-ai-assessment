@@ -223,6 +223,10 @@ async def test_strategy_degrades_to_deterministic_fallback_when_llm_unavailable(
     response = await agent.analyze(db_session, user1.id, request)
     assert response.grounding_status == "limited"
     assert "evidence-only" in response.executive_summary.statement
+    assert response.asset_allocation
+    assert response.risk
+    assert any(item.kind == "consideration" for item in response.asset_allocation)
+    assert any(item.kind == "consideration" for item in response.risk)
     assert any("LLM synthesis was unavailable" in item for item in response.limitations)
 
 
