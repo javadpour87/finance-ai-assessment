@@ -13,10 +13,17 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 # --- Backend setup -----------------------------------------------------------
 cd "$ROOT/backend"
 if [ ! -d ".venv" ]; then
-  echo "→ Creating backend virtualenv and installing dependencies…"
+  echo "→ Creating backend virtualenv…"
   python3.11 -m venv .venv
+fi
+
+# Touch the marker only after a complete install. If a network interruption leaves
+# a partial .venv behind, the next run safely resumes dependency installation.
+if [ ! -f ".venv/.finpilot-requirements-ok" ] || [ requirements.txt -nt ".venv/.finpilot-requirements-ok" ]; then
+  echo "→ Installing backend dependencies…"
   .venv/bin/pip install --quiet --upgrade pip
   .venv/bin/pip install --quiet -r requirements.txt
+  touch .venv/.finpilot-requirements-ok
 fi
 
 # A random dev secret is generated if you haven't exported your own.
@@ -35,7 +42,13 @@ BACKEND_PID=$!
 
 # --- Frontend setup ----------------------------------------------------------
 cd "$ROOT/frontend"
-[ -d node_modules ] || { echo "→ Installing frontend dependencies…"; npm install; }
+# Same resumable-install rule for npm: a partial node_modules directory is not
+# treated as success unless our marker was written after npm completed.
+if [ ! -f "node_modules/.finpilot-dependencies-ok" ] || [ package-lock.json -nt "node_modules/.finpilot-dependencies-ok" ]; then
+  echo "→ Installing frontend dependencies…"
+  npm install
+  touch node_modules/.finpilot-dependencies-ok
+fi
 [ -f .env.local ] || echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local
 
 echo "→ Starting frontend on http://localhost:3000 …"

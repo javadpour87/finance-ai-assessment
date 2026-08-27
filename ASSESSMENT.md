@@ -4,7 +4,7 @@
 
 This submission extends the existing FinPilot architecture rather than replacing it. The main implementation is a grounded **Investment Strategy Agent** for long-term portfolio decision support. The change also hardens AI tool authorization, prevents recommendation-grade flows from silently using mock market data, centralizes structured LLM generation behind the AI Gateway, propagates per-agent temperature configuration, and adds targeted tests for ownership and grounding behavior.
 
-The implementation is deliberately bounded. It reuses the existing portfolio allocation/risk engines, market-data service, RAG retriever, authentication dependency, and AI Gateway. The LLM is used for synthesis and explanation, not for financial calculations.
+The implementation is deliberately bounded. It reuses the existing portfolio allocation/risk engines, market-data service, RAG retriever, authentication dependency, and AI Gateway. The LLM is used for synthesis and explanation, not for financial calculations. Strategy instructions are sent as a system instruction, while user/profile/evidence content is treated as untrusted data.
 
 ---
 
@@ -38,7 +38,7 @@ The architecture is a useful foundation, but some components were still developm
 |---|---|---|---|---|---|---|
 | P0 | Authorization-aware AI tools | Portfolio/document tools previously accepted LLM-supplied IDs without an authenticated execution context. | Inject `ToolExecutionContext` out-of-band and enforce portfolio ownership / user-scoped RAG retrieval. | Prevents cross-tenant portfolio/document access through tool calls. | Adds context plumbing through gateway/router/tool layers. | **Implemented** |
 | P0 | Data provenance / fail-closed recommendation data | Normal market-data calls may silently fall back to deterministic `MockAdapter` data. This is acceptable for demos but unsafe as evidence for investment strategy. | Add trusted provider methods that exclude `MockAdapter`; explicitly report missing data and use recorded cost basis only as a labeled proxy. | Prevents synthetic prices/news from being presented as factual recommendation evidence. | Reduced completeness when external providers are unavailable. | **Implemented for Investment Strategy path** |
-| P0 | Grounding and financial-response validation | Global output safety mainly checks for empty output and does not validate evidence support. | Require evidence IDs for every strategy finding; drop uncited findings; block direct `BUY/SELL` imperatives and guaranteed-return language. | Reduces hallucination and unsuitable financial claims. | Conservative behavior may remove otherwise useful but uncited statements. | **Implemented for Investment Strategy path** |
+| P0 | Grounding and financial-response validation | Global output safety mainly checks for empty output and does not validate evidence support. | Separate trusted system instructions from untrusted evidence; validate user-controlled profile text; require evidence IDs for every strategy finding; drop uncited findings; block direct `BUY/SELL` advice and guaranteed-return language. | Reduces prompt-injection, hallucination and unsuitable financial claims. | Conservative behavior may reject or remove otherwise useful content. | **Implemented for Investment Strategy path** |
 | P1 | Unified AI Gateway boundary | Router and RAG components previously called the provider's private generation method directly. | Add `AIGatewayService.generate_json()` and route structured generation through it. | Central place for model governance, metrics, future routing and policy. | Gateway becomes more central and must stay modular. | **Implemented** |
 | P1 | Reliable agent orchestration | Generic gateway supports one tool-execution round; streaming does not execute the same tool loop. | Introduce a bounded multi-step tool loop with max iterations, timeouts and tool-call budgets. | Better multi-step reliability and consistent streaming/non-streaming behavior. | Increased latency and orchestration complexity. | **Recommended** |
 | P1 | Evaluation and observability | Metrics are process-local and there is no retained golden evaluation suite in the current repository snapshot. | Add offline golden datasets plus tracing for model/tool latency, token cost, groundedness, citation coverage and failures. | Detects regressions before release and supports production diagnosis. | Requires dataset ownership and monitoring infrastructure. | **Partially implemented (targeted tests added)** |
@@ -49,6 +49,7 @@ The architecture is a useful foundation, but some components were still developm
 - `GeminiEmbedder` still accesses the provider client directly; embedding should eventually be exposed through the same AI Gateway/model-governance abstraction.
 - The current global `SafetyFilter` is intentionally lightweight. A production financial system should include policy-specific output validation, auditability and source freshness requirements.
 - Current in-process metrics should be exported to a durable observability stack before horizontal scaling.
+- Finnhub news retrieval previously used a hard-coded 2023 date range; the assessment path now uses a rolling 30-day window so current-news evidence cannot silently come from that stale demo period.
 
 ---
 
@@ -117,7 +118,11 @@ This provides graceful degradation without presenting synthetic market data as r
 
 Trusted quote/profile context is collected for all holdings to support portfolio-wide valuation. More expensive ratios/news/RAG research is limited to the largest holdings (default: 3, maximum: 5). This is an explicit cost/latency trade-off.
 
-### 5. Facts and generated insights are separated
+### 5. User/profile input is separated from trusted strategy instructions
+
+The strategy policy and output contract are passed as a system instruction. The optional question, investment goal, constraints and retrieved evidence are treated as untrusted data; user-controlled free-text fields pass the existing safety filter before prompt assembly. This reduces prompt-injection risk without pretending that regex filtering alone is a complete production defense.
+
+### 6. Facts and generated insights are separated
 
 Each finding contains:
 
@@ -131,7 +136,7 @@ Each finding contains:
 
 Every returned finding must reference an evidence ID actually present in the evidence bundle. Invalid or missing citations cause the finding to be removed.
 
-### 6. Retrieved text is treated as untrusted input
+### 7. Retrieved text is treated as untrusted input
 
 RAG chunks are tenant-scoped and obvious instruction-injection patterns are rejected before the chunk is included in the strategy synthesis prompt.
 
@@ -143,7 +148,7 @@ The assessment-compatible route is:
 POST /agents/investment-strategy
 ```
 
-The application also exposes the versioned route consistent with the repository convention:
+The exact assessment route is visible in OpenAPI/Swagger. The application also exposes the versioned route consistent with the repository convention:
 
 ```text
 POST /api/v1/agents/investment-strategy
@@ -357,11 +362,13 @@ Targeted tests were added for the new behavior:
 - owned portfolio strategy flow;
 - cross-tenant portfolio rejection;
 - empty portfolio handling;
-- removal of unsupported/citation-invalid findings;
+- removal of unsupported/citation-invalid findings and direct buy/sell advice;
 - deterministic fallback when LLM synthesis is unavailable;
 - authenticated tool-context injection;
 - agent temperature propagation;
-- exact and versioned strategy routes.
+- exact and versioned strategy routes, including OpenAPI visibility of the required exact route;
+- prompt-injection rejection in user-controlled investment-profile text;
+- rolling-date financial-news retrieval so the trusted path does not silently use the stale demo-year window.
 
 Run:
 
@@ -397,7 +404,7 @@ Authenticate, create/populate a portfolio, and call the Investment Strategy endp
 
 If market-data keys are absent, the endpoint remains functional, but trusted live market/company/news evidence will be unavailable because recommendation-grade flows deliberately refuse `MockAdapter` data. The response therefore identifies the limitation and uses `grounding_status="limited"` rather than pretending synthetic data is current market evidence.
 
-If the Gemini provider is unavailable, the endpoint returns a deterministic evidence-only fallback built from the authenticated portfolio, profile and portfolio engines. It does not fabricate an AI answer; the limitation is explicitly returned to the client.
+If the Gemini provider is unavailable or `GEMINI_API_KEY` is not configured, structured generation fails fast and the endpoint returns a deterministic evidence-only fallback built from the authenticated portfolio, profile and portfolio engines. It does not fabricate an AI answer; the limitation is explicitly returned to the client.
 
 ---
 
@@ -418,10 +425,12 @@ If the Gemini provider is unavailable, the endpoint returns a deterministic evid
 - `backend/app/ai/tool_registry.py` — authenticated execution context
 - `backend/app/agents/tools.py` — portfolio ownership and user-scoped document tools
 - `backend/app/agents/router.py` — structured routing through Gateway
-- `backend/app/agents/specialized/portfolio_advisor.py` / `backend/app/agents/prompts.py` — enable secured portfolio tools and remove stale stub messaging
 - `backend/app/document_intelligence/engine.py` — structured generation through Gateway
 - `backend/app/market_data/service.py` — trusted non-mock evidence path
-- `backend/main.py` — strategy endpoint registration
+- `backend/app/market_data/adapters/finnhub_adapter.py` — rolling current-news date window instead of the stale demo-year window
+- `backend/app/ai/providers/gemini.py` — explicit provider configured-state for immediate graceful degradation
+- `backend/main.py` — strategy endpoint registration and OpenAPI-visible exact route
+- `start-demo.sh` — resumable backend/frontend dependency setup after interrupted installs
 
 ---
 

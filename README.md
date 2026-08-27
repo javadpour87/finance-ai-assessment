@@ -2,6 +2,8 @@
 
 Portfolio management, market research, financial-news intelligence, wealth planning, an AI copilot, and a document-RAG engine. Built with a **FastAPI** backend and a **Next.js** frontend.
 
+> **AI Engineer assessment submission:** see [`ASSESSMENT.md`](./ASSESSMENT.md) for the architecture review, Investment Strategy Agent design/implementation, RAG review, testing notes, and Git challenge decisions.
+
 ---
 
 ## Overview

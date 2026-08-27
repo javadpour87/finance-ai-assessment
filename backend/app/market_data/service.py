@@ -18,8 +18,6 @@ from app.market_data.models import (
     MarketNews, EconomicIndicator, ExchangeRate, EarningsEvent,
     DividendHistory, StockSplit, MarketIndex, SectorIndustryClass
 )
-from app.core.exceptions import FinPilotException
-
 logger = logging.getLogger(__name__)
 
 class MarketDataService:

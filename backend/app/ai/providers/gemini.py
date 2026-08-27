@@ -14,10 +14,14 @@ logger = logging.getLogger(__name__)
 
 class GeminiProvider(AIProviderInterface):
     def __init__(self, api_key: str = None):
-        self.api_key = api_key or settings.GEMINI_API_KEY
-        if not self.api_key or self.api_key == "your_gemini_api_key_here":
+        configured_key = api_key or settings.GEMINI_API_KEY
+        self.is_configured = bool(
+            configured_key and configured_key != "your_gemini_api_key_here"
+        )
+        if not self.is_configured:
             logger.warning("Gemini API key is not configured.")
-            self.api_key = "dummy_api_key_for_init"
+            configured_key = "dummy_api_key_for_init"
+        self.api_key = configured_key
         self.client = genai.Client(api_key=self.api_key)
         self.default_model = "gemini-2.5-flash"
 

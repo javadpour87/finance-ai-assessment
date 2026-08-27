@@ -100,4 +100,4 @@ app.include_router(integrations_router, prefix=f"{api_prefix}/integrations", tag
 # Versioned route follows the existing API convention.
 app.include_router(agents_router, prefix=f"{api_prefix}/agents", tags=["agents"])
 # Assessment-compatible alias requested explicitly by the specification.
-app.include_router(agents_router, prefix="/agents", tags=["agents"], include_in_schema=False)
+app.include_router(agents_router, prefix="/agents", tags=["agents"])

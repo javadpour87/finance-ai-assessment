@@ -1,5 +1,6 @@
 import logging
 from typing import List, Optional
+from datetime import date, timedelta
 from app.market_data.interfaces import ProviderInterface
 from app.market_data.adapters.base import BaseAdapter
 from app.market_data.models import (
@@ -86,10 +87,28 @@ class FinnhubAdapter(BaseAdapter, ProviderInterface):
         return [FinancialRatios(symbol=ticker, date="", pe_ratio=m.get("peExclExtraTTM"), pb_ratio=m.get("pbAnnual"), current_ratio=m.get("currentRatioAnnual"), return_on_equity=m.get("roeTTM"))]
 
     async def get_market_news(self, ticker: str, limit: int = 10) -> List[MarketNews]:
-        data = await self._get_auth("/company-news", {"symbol": ticker, "from": "2023-01-01", "to": "2023-12-31"})
+        # Finnhub requires an explicit date window. Use a rolling window so
+        # recommendation-grade news cannot silently come from a stale demo year.
+        to_date = date.today()
+        from_date = to_date - timedelta(days=30)
+        data = await self._get_auth(
+            "/company-news",
+            {"symbol": ticker, "from": from_date.isoformat(), "to": to_date.isoformat()},
+        )
         if not data:
             return []
-        return [MarketNews(id=str(i.get("id")), symbol=ticker, title=i.get("headline", ""), published_at=str(i.get("datetime")), source=i.get("source", ""), url=i.get("url", ""), summary=i.get("summary", "")) for i in data[:limit]]
+        return [
+            MarketNews(
+                id=str(i.get("id")),
+                symbol=ticker,
+                title=i.get("headline", ""),
+                published_at=str(i.get("datetime")),
+                source=i.get("source", ""),
+                url=i.get("url", ""),
+                summary=i.get("summary", ""),
+            )
+            for i in data[:limit]
+        ]
 
     async def get_economic_indicator(self, indicator: str) -> List[EconomicIndicator]:
         return []

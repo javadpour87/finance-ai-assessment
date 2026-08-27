@@ -1,6 +1,7 @@
 import time
 import logging
 import json
+import asyncio
 from typing import List, Dict, Any, AsyncGenerator
 
 from google.genai import types
@@ -104,21 +105,39 @@ class AIGatewayService:
             error_msg = self.prompt_manager.render("error_recovery", error=str(e))
             return error_msg
             
-    async def generate_json(self, prompt: str, temperature: float = 0.0, max_tokens: int = 2048) -> Dict[str, Any]:
+    async def generate_json(
+        self,
+        prompt: str,
+        temperature: float = 0.0,
+        max_tokens: int = 2048,
+        system_instruction: str | None = None,
+    ) -> Dict[str, Any]:
         """Centralized structured generation for routing/RAG/specialized agents.
 
         Components should not call a provider's private SDK method directly; this
         keeps model governance, metrics, safety, and future routing in one boundary.
+        Long assembled evidence prompts are validated at their user-input boundaries
+        before assembly, while trusted internal system instructions are kept separate.
         """
+        if not getattr(self.provider, "is_configured", True):
+            raise FinPilotException(
+                message="Structured AI generation is unavailable because GEMINI_API_KEY is not configured.",
+                status_code=503,
+            )
+
         start_time = time.time()
         safe_prompt = self.safety_filter.validate_input(prompt) if len(prompt) <= 4000 else prompt
         config = types.GenerateContentConfig(
             temperature=temperature,
             max_output_tokens=max_tokens,
             response_mime_type="application/json",
+            system_instruction=system_instruction,
         )
         try:
-            res = await self.provider._execute_generate(contents=[safe_prompt], config=config)
+            res = await asyncio.wait_for(
+                self.provider._execute_generate(contents=[safe_prompt], config=config),
+                timeout=30.0,
+            )
             text = res.text if res and res.text else "{}"
             data = json.loads(text)
             latency = (time.time() - start_time) * 1000

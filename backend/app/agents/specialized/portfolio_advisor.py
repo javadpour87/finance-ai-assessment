@@ -8,15 +8,7 @@ class PortfolioAdvisorAgent(BaseAgent):
             name="portfolio_advisor",
             description="Portfolio diversification, allocation suggestions",
             system_prompt_name="agent_portfolio_advisor",
-            allowed_tools=[
-                "analyze_portfolio",
-                "portfolio_summary",
-                "portfolio_risk",
-                "portfolio_allocation",
-                "portfolio_performance",
-                "portfolio_news",
-                "query_financial_documents",
-            ],
+            allowed_tools=[], # Portfolio tools not yet implemented
             temperature=0.6
         )
         super().__init__(config, gateway)

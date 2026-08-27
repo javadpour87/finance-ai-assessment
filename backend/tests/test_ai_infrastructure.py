@@ -65,3 +65,25 @@ async def test_agent_temperature_reaches_gateway():
     assert result == "ok"
     assert gateway.kwargs["temperature"] == 0.25
     assert gateway.kwargs["tool_context"].user_id == 1
+
+
+@pytest.mark.asyncio
+async def test_finnhub_news_uses_rolling_date_window(monkeypatch):
+    from datetime import date, timedelta
+    from app.market_data.adapters.finnhub_adapter import FinnhubAdapter
+
+    adapter = FinnhubAdapter(api_key="test-key")
+    captured = {}
+
+    async def fake_get_auth(endpoint: str, params: dict | None = None):
+        captured["endpoint"] = endpoint
+        captured["params"] = params or {}
+        return []
+
+    monkeypatch.setattr(adapter, "_get_auth", fake_get_auth)
+    result = await adapter.get_market_news("AAPL", limit=3)
+
+    assert result == []
+    assert captured["endpoint"] == "/company-news"
+    assert captured["params"]["to"] == date.today().isoformat()
+    assert captured["params"]["from"] == (date.today() - timedelta(days=30)).isoformat()
