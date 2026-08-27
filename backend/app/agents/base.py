@@ -20,18 +20,17 @@ class BaseAgent:
         # Isolate memory by prefixing with agent name
         return f"{self.config.name}::{user_session_id}"
 
-    async def chat(self, user_session_id: str, user_input: str) -> str:
+    async def chat(self, user_session_id: str, user_input: str, tool_context=None) -> str:
         logger.info(f"Agent {self.config.name} handling request for session {user_session_id}")
         session_id = self._get_namespaced_session(user_session_id)
-        
-        # We can dynamically override the provider temperature if gateway supported it,
-        # but for now, we pass the tools and prompt name.
         
         return await self.gateway.chat(
             session_id=session_id,
             user_input=user_input,
             system_prompt_name=self.config.system_prompt_name,
-            allowed_tools=self.config.allowed_tools
+            allowed_tools=self.config.allowed_tools,
+            temperature=self.config.temperature,
+            tool_context=tool_context
         )
 
     async def chat_stream(self, user_session_id: str, user_input: str) -> AsyncGenerator[str, None]:
@@ -42,6 +41,7 @@ class BaseAgent:
             session_id=session_id,
             user_input=user_input,
             system_prompt_name=self.config.system_prompt_name,
-            allowed_tools=self.config.allowed_tools
+            allowed_tools=self.config.allowed_tools,
+            temperature=self.config.temperature
         ):
             yield chunk

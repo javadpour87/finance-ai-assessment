@@ -1,6 +1,9 @@
 import time
 import logging
+import json
 from typing import List, Dict, Any, AsyncGenerator
+
+from google.genai import types
 
 from app.core.exceptions import FinPilotException
 from app.ai.models import AIMessage, AIResponse
@@ -26,7 +29,7 @@ class AIGatewayService:
         from app.ai.tools.notifications import register_notification_tools
         register_notification_tools(self.tool_registry)
 
-    async def chat(self, session_id: str, user_input: str, system_prompt_name: str = "system_base", allowed_tools: List[str] = None) -> str:
+    async def chat(self, session_id: str, user_input: str, system_prompt_name: str = "system_base", allowed_tools: List[str] = None, temperature: float = 0.7, tool_context: Any = None) -> str:
         start_time = time.time()
         
         # 1. Safety Filter Input
@@ -53,7 +56,8 @@ class AIGatewayService:
         try:
             response = await self.provider.generate_content(
                 messages=provider_messages,
-                tools=tools
+                tools=tools,
+                temperature=temperature
             )
             
             # Handle Tool Calls
@@ -63,7 +67,7 @@ class AIGatewayService:
                 async def run_tool(fc):
                     start_t = time.time()
                     try:
-                        result = await self.tool_registry.execute_tool(fc.name, fc.args)
+                        result = await self.tool_registry.execute_tool(fc.name, fc.args, context=tool_context)
                         self.metrics.track_tool_call(fc.name, (time.time() - start_t) * 1000)
                         return AIMessage(role="tool", name=fc.name, content=result)
                     except Exception as e:
@@ -79,7 +83,8 @@ class AIGatewayService:
                 # Re-prompt model with tool results
                 response = await self.provider.generate_content(
                     messages=provider_messages,
-                    tools=tools
+                    tools=tools,
+                    temperature=temperature
                 )
             
             # 5. Output Validation
@@ -99,7 +104,34 @@ class AIGatewayService:
             error_msg = self.prompt_manager.render("error_recovery", error=str(e))
             return error_msg
             
-    async def chat_stream(self, session_id: str, user_input: str, system_prompt_name: str = "system_base", allowed_tools: List[str] = None) -> AsyncGenerator[str, None]:
+    async def generate_json(self, prompt: str, temperature: float = 0.0, max_tokens: int = 2048) -> Dict[str, Any]:
+        """Centralized structured generation for routing/RAG/specialized agents.
+
+        Components should not call a provider's private SDK method directly; this
+        keeps model governance, metrics, safety, and future routing in one boundary.
+        """
+        start_time = time.time()
+        safe_prompt = self.safety_filter.validate_input(prompt) if len(prompt) <= 4000 else prompt
+        config = types.GenerateContentConfig(
+            temperature=temperature,
+            max_output_tokens=max_tokens,
+            response_mime_type="application/json",
+        )
+        try:
+            res = await self.provider._execute_generate(contents=[safe_prompt], config=config)
+            text = res.text if res and res.text else "{}"
+            data = json.loads(text)
+            latency = (time.time() - start_time) * 1000
+            tokens = 0
+            if res and getattr(res, "usage_metadata", None):
+                tokens = getattr(res.usage_metadata, "total_token_count", 0) or 0
+            self.metrics.track(self.provider.default_model, tokens, latency)
+            return data
+        except Exception as e:
+            logger.error(f"AIGateway structured generation error: {e}")
+            raise FinPilotException(message=f"Structured AI generation failed: {e}", status_code=502)
+
+    async def chat_stream(self, session_id: str, user_input: str, system_prompt_name: str = "system_base", allowed_tools: List[str] = None, temperature: float = 0.7) -> AsyncGenerator[str, None]:
         safe_input = self.safety_filter.validate_input(user_input)
         
         await self.memory_manager.compress_context_if_needed(session_id)
@@ -117,7 +149,7 @@ class AIGatewayService:
         
         full_content = ""
         try:
-            async for chunk in self.provider.generate_stream(messages=provider_messages, tools=tools):
+            async for chunk in self.provider.generate_stream(messages=provider_messages, tools=tools, temperature=temperature):
                 full_content += chunk
                 yield chunk
                 

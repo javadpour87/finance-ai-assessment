@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from app.ai.gateway import AIGatewayService
+from app.ai.tool_registry import ToolExecutionContext
 from app.agents.router import AgentRouter
 from app.agents.tools import register_all_tools
 from app.agents.prompts import register_agent_prompts
@@ -54,5 +55,7 @@ async def chat_endpoint(request: ChatRequest, current_user: UserProfileResponse 
                 yield chunk
         return StreamingResponse(generator(), media_type="text/event-stream")
 
-    response = await agent_router.chat(session_id, request.message)
+    response = await agent_router.chat(
+        session_id, request.message, tool_context=ToolExecutionContext(user_id=current_user.id)
+    )
     return {"response": response}

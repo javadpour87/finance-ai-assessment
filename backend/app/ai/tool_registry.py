@@ -1,10 +1,17 @@
 import logging
-from typing import Dict, Callable, List, Any
+import inspect
+from dataclasses import dataclass
+from typing import Dict, Callable, List, Any, Optional
 from app.ai.models import AITool
 from app.core.exceptions import FinPilotException
 import json
 
 logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True)
+class ToolExecutionContext:
+    user_id: int
+    request_id: Optional[str] = None
 
 class ToolRegistry:
     """
@@ -22,14 +29,18 @@ class ToolRegistry:
     def get_all_tools(self) -> List[AITool]:
         return list(self._tools.values())
 
-    async def execute_tool(self, name: str, args: Dict[str, Any]) -> str:
+    async def execute_tool(self, name: str, args: Dict[str, Any], context: ToolExecutionContext | None = None) -> str:
         if name not in self._callbacks:
             raise FinPilotException(message=f"Tool {name} is not registered.", status_code=400)
         
         callback = self._callbacks[name]
         try:
-            # We assume callbacks are async
-            result = await callback(**args)
+            # Inject trusted execution context only when the callback declares it.
+            # The LLM cannot set or override this value through tool arguments.
+            if "context" in inspect.signature(callback).parameters:
+                result = await callback(**args, context=context)
+            else:
+                result = await callback(**args)
             if isinstance(result, (dict, list)):
                 return json.dumps(result)
             return str(result)

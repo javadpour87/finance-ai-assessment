@@ -3,8 +3,6 @@ from typing import List, Dict, Any, Optional
 from app.document_intelligence.models import DocumentChunk, RAGResponse, Citation
 from app.document_intelligence.retriever import HybridRetriever
 from app.ai.gateway import AIGatewayService
-from google.genai import types
-import json
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +44,9 @@ USER QUERY:
         ))
 
     async def query(self, query: str, top_k: int = 5, metadata_filters: Optional[Dict[str, Any]] = None) -> RAGResponse:
+        # User queries are untrusted even when the assembled grounding prompt is long.
+        query = self.gateway.safety_filter.validate_input(query)
+
         # 1. Retrieve Context
         chunks = await self.retriever.search(query, top_k=top_k, metadata_filters=metadata_filters)
         
@@ -70,18 +71,8 @@ USER QUERY:
             query=query
         )
         
-        config = types.GenerateContentConfig(
-            temperature=0.0, # Zero temp for strict grounding
-            response_mime_type="application/json",
-        )
-        
         try:
-            res = await self.gateway.provider._execute_generate(
-                contents=[system_prompt],
-                config=config
-            )
-            
-            data = json.loads(res.text) if res and res.text else {}
+            data = await self.gateway.generate_json(system_prompt, temperature=0.0, max_tokens=1200)
             answer = data.get("answer", "Error generating answer.")
             citation_ids = data.get("citations", [])
             confidence = data.get("confidence_score", 0.0)

@@ -1,8 +1,5 @@
-import json
 import logging
 from typing import AsyncGenerator
-from google.genai import types
-
 from app.ai.gateway import AIGatewayService
 from app.agents.specialized.financial_advisor import FinancialAdvisorAgent
 from app.agents.specialized.stock_research import StockResearchAgent
@@ -29,47 +26,28 @@ class AgentRouter:
         }
         
     async def _detect_intent(self, user_input: str) -> str:
-        """
-        Uses a zero-shot prompt to classify the user's intent into an agent category.
-        """
+        """Classify intent through the AI Gateway rather than bypassing it."""
         try:
-            # We want a very fast, single-turn classification without tools or history
-            system_prompt = self.gateway.prompt_manager.render("agent_router_intent", user_input=user_input)
-            
-            # Configure Gemini for JSON output
-            config = types.GenerateContentConfig(
-                temperature=0.1, # Low temp for deterministic routing
-                response_mime_type="application/json",
-            )
-            
-            # Use gateway's provider directly for a low-level call
-            res = await self.gateway.provider._execute_generate(
-                contents=[system_prompt],
-                config=config
-            )
-            
-            if not res or not res.text:
-                return "RESEARCH_ASSISTANT"
-                
-            data = json.loads(res.text)
+            prompt = self.gateway.prompt_manager.render("agent_router_intent", user_input=user_input)
+            data = await self.gateway.generate_json(prompt, temperature=0.1, max_tokens=256)
             target = data.get("agent", "RESEARCH_ASSISTANT")
-            confidence = data.get("confidence", 0.0)
-            
+            confidence = float(data.get("confidence", 0.0) or 0.0)
             if confidence < 0.5 or target not in self.agents:
-                logger.warning(f"Low confidence ({confidence}) or unknown target ({target}). Defaulting to RESEARCH_ASSISTANT.")
+                logger.warning(
+                    "Low confidence (%s) or unknown target (%s). Defaulting to RESEARCH_ASSISTANT.",
+                    confidence, target
+                )
                 return "RESEARCH_ASSISTANT"
-                
-            logger.info(f"Router classified intent: {target} (Confidence: {confidence})")
+            logger.info("Router classified intent: %s (Confidence: %s)", target, confidence)
             return target
-            
         except Exception as e:
             logger.error(f"Intent detection failed: {e}. Defaulting to RESEARCH_ASSISTANT.")
             return "RESEARCH_ASSISTANT"
 
-    async def chat(self, session_id: str, user_input: str) -> str:
+    async def chat(self, session_id: str, user_input: str, tool_context=None) -> str:
         target_agent_name = await self._detect_intent(user_input)
         agent = self.agents[target_agent_name]
-        return await agent.chat(session_id, user_input)
+        return await agent.chat(session_id, user_input, tool_context=tool_context)
 
     async def chat_stream(self, session_id: str, user_input: str) -> AsyncGenerator[str, None]:
         target_agent_name = await self._detect_intent(user_input)

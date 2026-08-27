@@ -1,4 +1,4 @@
-from app.ai.tool_registry import ToolRegistry
+from app.ai.tool_registry import ToolRegistry, ToolExecutionContext
 from app.ai.models import AITool
 from app.market_data.service import MarketDataService
 from app.document_intelligence.engine import RAGEngine
@@ -39,7 +39,20 @@ def evaluate_math(expression: str) -> str:
         return f"Math Evaluation Error: {str(e)}"
 
 def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, rag_engine: RAGEngine = None):
-    
+
+    async def require_owned_portfolio(db, portfolio_id: int, context: ToolExecutionContext | None):
+        from sqlalchemy import select
+        from app.models.portfolio import Portfolio
+        if context is None:
+            raise PermissionError("Authenticated tool context is required for portfolio access")
+        result = await db.execute(
+            select(Portfolio).where(Portfolio.id == portfolio_id, Portfolio.user_id == context.user_id)
+        )
+        portfolio = result.scalar_one_or_none()
+        if portfolio is None:
+            raise PermissionError("Portfolio not found or not owned by authenticated user")
+        return portfolio
+
     # 1. Math Calculator
     calc_tool = AITool(
         name="calculator",
@@ -143,8 +156,12 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
                 "required": ["query"]
             }
         )
-        async def rag_cb(query: str, ticker: str = None):
-            filters = {"ticker": ticker} if ticker else None
+        async def rag_cb(query: str, ticker: str = None, context: ToolExecutionContext | None = None):
+            if context is None:
+                return {"error": "Authenticated tool context is required"}
+            filters = {"user_id": context.user_id}
+            if ticker:
+                filters["ticker"] = ticker
             resp = await rag_engine.query(query, top_k=5, metadata_filters=filters)
             return resp.model_dump()
         registry.register(rag_tool, rag_cb)
@@ -183,12 +200,13 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def portfolio_cb(portfolio_id: int):
+    async def portfolio_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return analytics.model_dump()
@@ -209,11 +227,12 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def summary_cb(portfolio_id: int):
+    async def summary_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return {"portfolio_value": analytics.performance.portfolio_value, "total_return_pct": analytics.performance.total_return_pct}
@@ -233,11 +252,12 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def prisk_cb(portfolio_id: int):
+    async def prisk_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return analytics.risk.model_dump()
@@ -257,11 +277,12 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def alloc_cb(portfolio_id: int):
+    async def alloc_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return analytics.allocation.model_dump()
@@ -281,11 +302,12 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def pperf_cb(portfolio_id: int):
+    async def pperf_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return analytics.performance.model_dump()
@@ -305,13 +327,14 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def prec_cb(portfolio_id: int):
+    async def prec_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         # Recommendations is primarily a function of the LLM analyzing the analytics output. 
         # This tool returns the analytics and a prompt hint to the agent.
         from app.portfolio.engine import PortfolioEngine
         from app.core.database import AsyncSessionLocal
         try:
             async with AsyncSessionLocal() as db:
+                await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioEngine(market_data_service=md_service)
                 analytics = await engine.get_portfolio_analytics(db, portfolio_id)
                 return {
@@ -393,18 +416,15 @@ def register_all_tools(registry: ToolRegistry, md_service: MarketDataService, ra
             "required": ["portfolio_id"]
         }
     )
-    async def portfolio_news_cb(portfolio_id: int):
+    async def portfolio_news_cb(portfolio_id: int, context: ToolExecutionContext | None = None):
         from app.news.impact import PortfolioImpactEngine
         from app.core.database import AsyncSessionLocal
         from app.models.news import NewsArticle, NewsEntity, NewsEvent, NewsSentiment
         from sqlalchemy.future import select
         try:
             async with AsyncSessionLocal() as db:
+                portfolio = await require_owned_portfolio(db, portfolio_id, context)
                 engine = PortfolioImpactEngine(db)
-                from app.models.portfolio import Portfolio
-                p_res = await db.execute(select(Portfolio).where(Portfolio.id == portfolio_id))
-                portfolio = p_res.scalar_one_or_none()
-                if not portfolio: return {"error": "Not found"}
                 
                 res = await db.execute(select(NewsArticle).order_by(NewsArticle.published_at.desc()).limit(5))
                 articles = res.scalars().all()
