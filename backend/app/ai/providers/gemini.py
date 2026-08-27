@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 
 
 class GeminiProvider(AIProviderInterface):
-    def __init__(self, api_key: str = None):
+    def __init__(self, api_key: str = None, model: str | None = None):
         configured_key = api_key or settings.GEMINI_API_KEY
         self.is_configured = bool(configured_key and configured_key != "your_gemini_api_key_here")
         self.api_key = configured_key or ""
-        self.default_model = "gemini-2.5-flash"
+        self.default_model = model or "gemini-3.7-flash"
         self.client = None
         if self.is_configured:
             if genai is None:

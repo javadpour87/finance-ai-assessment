@@ -27,19 +27,33 @@ class GoogleResearchResult:
     text: str
     citations: list[WebCitation] = field(default_factory=list)
     queries: list[str] = field(default_factory=list)
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.7-flash"
 
 
 class GoogleSearchResearch:
-    """Runs live Google Search grounding through the Gemini REST API."""
+    """Runs live Google Search grounding through the Gemini REST API.
+
+    Current Gemini model availability can vary by account/rollout. Live BYOK mode
+    therefore tries a short ordered set of currently supported Google Search
+    grounding models and only accepts a response that proves web search ran.
+    """
 
     endpoint_template = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
         "{model}:generateContent"
     )
 
-    def __init__(self, model: str = "gemini-2.5-flash", timeout_seconds: float = 28.0):
-        self.model = model
+    def __init__(
+        self,
+        model: str | None = None,
+        timeout_seconds: float = 28.0,
+        fallback_models: tuple[str, ...] = ("gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"),
+    ):
+        if model:
+            self.models = (model,) + tuple(m for m in fallback_models if m != model)
+        else:
+            self.models = fallback_models
+        self.model = self.models[0]
         self.timeout_seconds = timeout_seconds
 
     @staticmethod
@@ -67,6 +81,22 @@ class GoogleSearchResearch:
         queries = [str(q) for q in (meta.get("webSearchQueries") or []) if str(q).strip()]
         return citations, queries
 
+    @staticmethod
+    def _provider_error(response: httpx.Response) -> str:
+        try:
+            return str((response.json().get("error") or {}).get("message") or "")[:300]
+        except Exception:
+            return ""
+
+    @staticmethod
+    def _is_model_availability_error(status_code: int, detail: str) -> bool:
+        low = detail.lower()
+        return status_code == 404 or (
+            status_code in {400, 403}
+            and "model" in low
+            and any(token in low for token in ("not found", "not available", "no longer available", "unsupported"))
+        )
+
     async def search(self, *, api_key: str, query: str) -> GoogleResearchResult:
         key = (api_key or "").strip()
         if not key:
@@ -75,62 +105,61 @@ class GoogleSearchResearch:
         payload = {
             "contents": [{"parts": [{"text": query}]}],
             "tools": [{"google_search": {}}],
-            "generationConfig": {
-                "temperature": 0.1,
-                "maxOutputTokens": 1800,
-            },
+            "generationConfig": {"maxOutputTokens": 1800},
         }
-        url = self.endpoint_template.format(model=self.model)
+
+        attempted: list[str] = []
+        last_detail = ""
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                response = await client.post(
-                    url,
-                    headers={
-                        "x-goog-api-key": key,
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                )
-            if response.status_code >= 400:
-                # Do not include response headers or request material; only return a
-                # bounded provider error message and never expose the submitted key.
-                detail = ""
-                try:
-                    detail = str((response.json().get("error") or {}).get("message") or "")
-                except Exception:
-                    detail = ""
-                raise FinPilotException(
-                    message=f"Google Search grounding failed (HTTP {response.status_code})"
-                    + (f": {detail[:300]}" if detail else ""),
-                    status_code=502,
-                )
-            data = response.json()
-            candidates = data.get("candidates") or []
-            if not candidates:
-                raise FinPilotException(message="Google Search grounding returned no candidate", status_code=502)
-            candidate = candidates[0]
-            text = self._extract_text(candidate)
-            citations, queries = self._extract_citations(candidate)
-            if not text:
-                raise FinPilotException(message="Google Search grounding returned no research text", status_code=502)
-            # A BYOK request is advertised as *live Google Search*. Do not accept a
-            # model-only answer as live research. Grounding metadata must prove that
-            # a web search ran and must provide at least one retrievable web source.
-            if not queries:
-                raise FinPilotException(
-                    message="Gemini returned an answer but no Google Search query metadata; live search was not verified",
-                    status_code=502,
-                )
-            if not citations:
-                raise FinPilotException(
-                    message="Google Search grounding returned no web citations; live research was not verified",
-                    status_code=502,
-                )
-            return GoogleResearchResult(
-                text=text,
-                citations=citations,
-                queries=queries,
-                model=self.model,
+                for model in self.models:
+                    attempted.append(model)
+                    url = self.endpoint_template.format(model=model)
+                    response = await client.post(
+                        url,
+                        headers={
+                            "x-goog-api-key": key,
+                            "Content-Type": "application/json",
+                        },
+                        json=payload,
+                    )
+                    if response.status_code >= 400:
+                        detail = self._provider_error(response)
+                        last_detail = detail
+                        if self._is_model_availability_error(response.status_code, detail):
+                            logger.info("Gemini model unavailable for BYOK search; trying next supported model: %s", model)
+                            continue
+                        raise FinPilotException(
+                            message=f"Google Search grounding failed (HTTP {response.status_code})"
+                            + (f": {detail}" if detail else ""),
+                            status_code=502,
+                        )
+
+                    data = response.json()
+                    candidates = data.get("candidates") or []
+                    if not candidates:
+                        last_detail = f"{model} returned no candidate"
+                        continue
+                    candidate = candidates[0]
+                    text = self._extract_text(candidate)
+                    citations, queries = self._extract_citations(candidate)
+                    if text and queries and citations:
+                        self.model = model
+                        return GoogleResearchResult(
+                            text=text,
+                            citations=citations,
+                            queries=queries,
+                            model=model,
+                        )
+                    last_detail = f"{model} did not return verified Google Search grounding metadata"
+
+            raise FinPilotException(
+                message=(
+                    "Google Search grounding could not produce a verified live result with the currently supported "
+                    f"models ({', '.join(attempted)})."
+                    + (f" Last provider detail: {last_detail}" if last_detail else "")
+                ),
+                status_code=502,
             )
         except FinPilotException:
             raise

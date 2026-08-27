@@ -262,7 +262,7 @@ class FakeWebResearcher:
             text="Current public research context for AAA and BBB was retrieved for the long-term review.",
             citations=[WebCitation(title="Example primary source", url="https://example.com/research")],
             queries=["AAA BBB long term market news"],
-            model="gemini-2.5-flash",
+            model="gemini-3.7-flash",
         )
 
 
@@ -292,6 +292,7 @@ async def test_byok_google_search_adds_live_research_without_persisting_key(db_s
     assert response.research_trace.api_key_supplied is True
     assert response.research_trace.live_web_sources_retrieved == 1
     assert response.research_trace.search_queries == ["AAA BBB long term market news"]
+    assert response.research_trace.live_model == "gemini-3.7-flash"
     assert any(source.id == "GOOGLE:RESEARCH" for source in response.sources)
     assert any(source.url == "https://example.com/research" for source in response.sources)
     assert "test-google-key" not in response.model_dump_json()

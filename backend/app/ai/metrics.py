@@ -13,6 +13,9 @@ class MetricsTracker:
         self.tool_calls: int = 0
         
         self.COST_PER_1K = {
+            "gemini-3.7-flash": 0.0001,
+            "gemini-3.6-flash": 0.0001,
+            "gemini-3.5-flash": 0.0001,
             "gemini-2.5-flash": 0.0001
         }
         

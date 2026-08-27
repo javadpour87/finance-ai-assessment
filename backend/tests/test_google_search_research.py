@@ -33,6 +33,7 @@ class _FakeHTTPResponse:
 
 class _FakeAsyncClient:
     response = None
+    responses = []
 
     def __init__(self, *args, **kwargs):
         pass
@@ -44,6 +45,8 @@ class _FakeAsyncClient:
         return False
 
     async def post(self, *args, **kwargs):
+        if type(self).responses:
+            return type(self).responses.pop(0)
         return type(self).response
 
 
@@ -52,6 +55,7 @@ async def test_live_search_requires_verified_query_metadata_and_web_citations(mo
     import app.agents.google_search_research as module
     from app.core.exceptions import FinPilotException
 
+    _FakeAsyncClient.responses = []
     _FakeAsyncClient.response = _FakeHTTPResponse(
         200,
         {
@@ -68,13 +72,14 @@ async def test_live_search_requires_verified_query_metadata_and_web_citations(mo
     with pytest.raises(FinPilotException) as exc:
         await GoogleSearchResearch().search(api_key="test-key", query="current VTI news")
     assert exc.value.status_code == 502
-    assert "not verified" in exc.value.message.lower() or "no web citations" in exc.value.message.lower()
+    assert "verified" in exc.value.message.lower()
 
 
 @pytest.mark.asyncio
 async def test_live_search_accepts_only_grounded_web_result(monkeypatch):
     import app.agents.google_search_research as module
 
+    _FakeAsyncClient.responses = []
     _FakeAsyncClient.response = _FakeHTTPResponse(
         200,
         {
@@ -97,3 +102,32 @@ async def test_live_search_accepts_only_grounded_web_result(monkeypatch):
     assert result.queries == ["VTI current market news"]
     assert [item.url for item in result.citations] == ["https://example.com/current"]
     assert result.text == "Verified current research"
+
+
+@pytest.mark.asyncio
+async def test_live_search_falls_forward_to_current_supported_model(monkeypatch):
+    import app.agents.google_search_research as module
+
+    _FakeAsyncClient.response = None
+    _FakeAsyncClient.responses = [
+        _FakeHTTPResponse(404, {"error": {"message": "models/gemini-3.7-flash is not available for this account"}}),
+        _FakeHTTPResponse(200, {
+            "candidates": [{
+                "content": {"parts": [{"text": "Verified current research"}]},
+                "groundingMetadata": {
+                    "webSearchQueries": ["VTI current market news"],
+                    "groundingChunks": [
+                        {"web": {"title": "Current source", "uri": "https://example.com/current"}}
+                    ],
+                },
+            }]
+        }),
+    ]
+    monkeypatch.setattr(module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    result = await GoogleSearchResearch(
+        fallback_models=("gemini-3.7-flash", "gemini-3.6-flash")
+    ).search(api_key="test-key", query="current VTI news")
+    assert result.model == "gemini-3.6-flash"
+    assert result.queries == ["VTI current market news"]
+    assert result.citations[0].url == "https://example.com/current"

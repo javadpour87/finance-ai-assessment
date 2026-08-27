@@ -33,6 +33,7 @@ type Strategy = {
     live_web_sources_retrieved: number;
     search_queries: string[];
     synthesis: 'gemini' | 'deterministic-fallback';
+    live_model?: string | null;
   };
 };
 
@@ -252,6 +253,9 @@ export function InvestmentStrategyWorkspace() {
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">RAG chunks retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.rag_chunks_retrieved}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live web sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.live_web_sources_retrieved}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Synthesis</div><div className="mt-1 font-semibold">{strategy.data.research_trace.synthesis}</div></div>
+                    {strategy.data.research_trace.live_model && (
+                      <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live Gemini model</div><div className="mt-1 font-semibold">{strategy.data.research_trace.live_model}</div></div>
+                    )}
                   </div>
                   {strategy.data.research_trace.search_queries.length > 0 && (
                     <div>
