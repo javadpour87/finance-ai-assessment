@@ -81,12 +81,24 @@ const FormItemContext = React.createContext<FormItemContextValue | null>(null)
 const FormItem = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => {
+>(({ className, children, ...props }, ref) => {
   const id = React.useId()
+  const [mounted, setMounted] = React.useState(false)
+
+  React.useEffect(() => {
+    setMounted(true)
+  }, [])
 
   return (
     <FormItemContext.Provider value={{ id }}>
-      <div ref={ref} className={cn("space-y-2", className)} {...props} />
+      <div
+        ref={ref}
+        className={cn("space-y-2", className)}
+        suppressHydrationWarning
+        {...props}
+      >
+        {mounted ? children : null}
+      </div>
     </FormItemContext.Provider>
   )
 })

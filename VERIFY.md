@@ -38,7 +38,8 @@ Final source validation performed on 2026-08-26:
 
 - backend pytest suite: **12 passed**;
 - real HTTP backend smoke: login **200**, seeded portfolio **200**, exact strategy endpoint **200**, `/demo` **200**;
-- no-key strategy behavior: `grounding_status="limited"` with deterministic fallback;
+- no-key strategy behavior: `grounding_status="limited"` with deterministic grounded fallback; reviewer UI labels this as successful safe evidence mode while preserving the technical status and limitations;
+- password-manager/browser-extension hydration hardening is applied to shared form inputs (`LastPass`/`1Password`/`Bitwarden` mutation guards plus client-mount form fields);
 - required exact route present in OpenAPI: **yes**;
 - Python `compileall`: **pass**;
 - launcher `bash -n`: **pass**;

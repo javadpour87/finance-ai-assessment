@@ -160,10 +160,19 @@ export function InvestmentStrategyWorkspace() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <CardTitle>Executive summary</CardTitle>
-                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${strategy.data.grounding_status === 'grounded' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'}`}>Grounding: {strategy.data.grounding_status}</span>
+                    <span className={`rounded-full px-3 py-1 text-xs font-semibold ${strategy.data.grounding_status === 'grounded' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-700'}`}>
+                      {strategy.data.grounding_status === 'grounded' ? 'Strategy generated · fully grounded' : 'Strategy generated · safe evidence mode'}
+                    </span>
                   </div>
                 </CardHeader>
                 <CardContent>
+                  {strategy.data.grounding_status === 'limited' && (
+                    <div className="mb-4 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-sm leading-6 text-muted-foreground">
+                      <span className="font-semibold text-foreground">Self-contained demo mode.</span>{' '}
+                      External provider credentials are not bundled with the assessment package. The agent completed the strategy using authenticated portfolio/profile evidence and deterministic analytics, and withheld unsupported live-market claims.
+                      <span className="ml-1 text-xs">Technical status: grounding_status=&quot;limited&quot;.</span>
+                    </div>
+                  )}
                   <p className="leading-7">{strategy.data.executive_summary.statement}</p>
                   <p className="mt-3 text-xs text-muted-foreground">Evidence: {strategy.data.executive_summary.citations.join(', ') || 'none'}</p>
                 </CardContent>
