@@ -6,17 +6,12 @@ from app.core.redis import get_redis_client
 
 logger = logging.getLogger(__name__)
 
+
 class MemoryManager:
-    """
-    Manages conversational context and implements sliding window memory.
-    """
+    """Manages conversational context and implements sliding-window memory."""
+
     def __init__(self, max_tokens: int = 4000):
-        from app.core.config import settings
-        if settings.ENVIRONMENT == "test":
-            import fakeredis.aioredis
-            self.redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        else:
-            self.redis = get_redis_client()
+        self.redis = get_redis_client()
         self.max_tokens = max_tokens
 
     async def get_history(self, session_id: str) -> List[AIMessage]:
@@ -24,21 +19,15 @@ class MemoryManager:
         raw_data = await self.redis.lrange(key, 0, -1)
         if not raw_data:
             return []
-        
-        messages = []
-        for r in raw_data:
-            data = json.loads(r)
-            messages.append(AIMessage(**data))
-        return messages
+        return [AIMessage(**json.loads(r)) for r in raw_data]
 
     async def add_message(self, session_id: str, message: AIMessage):
         key = f"ai:memory:{session_id}"
         await self.redis.rpush(key, message.model_dump_json())
-        await self.redis.expire(key, 86400) # 24 hours TTL
+        await self.redis.expire(key, 86400)
 
     async def clear_history(self, session_id: str):
-        key = f"ai:memory:{session_id}"
-        await self.redis.delete(key)
+        await self.redis.delete(f"ai:memory:{session_id}")
 
     def _estimate_tokens(self, text: str) -> int:
         try:
@@ -53,21 +42,16 @@ class MemoryManager:
         messages = await self.get_history(session_id)
         if not messages:
             return
-            
         total_tokens = sum(self._estimate_tokens(m.content) for m in messages)
-        
-        if total_tokens > self.max_tokens:
-            logger.info(f"Compressing context for {session_id} (Tokens: {total_tokens}/{self.max_tokens})")
-            keep_count = 0
-            running_tokens = 0
-            for m in reversed(messages):
-                tokens = self._estimate_tokens(m.content)
-                if running_tokens + tokens > self.max_tokens:
-                    break
-                running_tokens += tokens
-                keep_count += 1
-                
-            if keep_count > 0:
-                await self.redis.ltrim(key, -keep_count, -1)
-            else:
-                await self.redis.ltrim(key, -1, -1)
+        if total_tokens <= self.max_tokens:
+            return
+        logger.info("Compressing context for %s (Tokens: %s/%s)", session_id, total_tokens, self.max_tokens)
+        keep_count = 0
+        running_tokens = 0
+        for message in reversed(messages):
+            tokens = self._estimate_tokens(message.content)
+            if running_tokens + tokens > self.max_tokens:
+                break
+            running_tokens += tokens
+            keep_count += 1
+        await self.redis.ltrim(key, -keep_count if keep_count else -1, -1)

@@ -1,23 +1,33 @@
 import secrets
-from datetime import datetime, timedelta
-from passlib.context import CryptContext
-from jose import jwt
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+
 from app.core.config import settings
 
-# Use Argon2 for production-grade hashing
-pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+# Argon2id via argon2-cffi. This removes the legacy passlib wrapper while
+# remaining compatible with standard PHC-format Argon2 hashes.
+_password_hasher = PasswordHasher()
+
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return bool(_password_hasher.verify(hashed_password, plain_password))
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return False
+
 
 def get_password_hash(password: str) -> str:
-    return pwd_context.hash(password)
+    return _password_hasher.hash(password)
+
 
 def create_access_token(subject: str | int) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode = {"exp": expire, "sub": str(subject), "type": "access"}
-    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
-    return encoded_jwt
+    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm="HS256")
+
 
 def create_refresh_token() -> str:
     """Generate a secure, opaque refresh token string."""

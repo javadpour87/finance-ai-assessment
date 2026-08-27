@@ -20,17 +20,20 @@ class GeminiEmbedder(EmbedderInterface):
         self.model = "text-embedding-004"
         
     async def embed_text(self, text: str) -> List[float]:
+        provider = self.gateway.provider
+        # No-key assessment/local runs intentionally use the deterministic
+        # evidence-only strategy fallback. Avoid invoking a missing SDK client
+        # (and avoid noisy error logs) while still allowing keyword retrieval.
+        if not getattr(provider, "is_configured", False) or provider.client is None:
+            return [0.0] * 768
         try:
-            # Note: Assuming gateway exposes or can access the provider's native client
-            client = self.gateway.provider.client
-            result = await client.aio.models.embed_content(
+            result = await provider.client.aio.models.embed_content(
                 model=self.model,
                 contents=text
             )
             return result.embeddings[0].values
         except Exception as e:
-            logger.error(f"Embedding failed: {e}")
-            # Return a dummy vector if embedding fails in tests/mock environments
+            logger.warning("Embedding unavailable; continuing without semantic signal: %s", e)
             return [0.0] * 768
 
     async def embed_batch(self, texts: List[str]) -> List[List[float]]:

@@ -4,7 +4,10 @@ import json
 import asyncio
 from typing import List, Dict, Any, AsyncGenerator
 
-from google.genai import types
+try:
+    from google.genai import types
+except ImportError:
+    types = None
 
 from app.core.exceptions import FinPilotException
 from app.ai.models import AIMessage, AIResponse
@@ -127,6 +130,8 @@ class AIGatewayService:
 
         start_time = time.time()
         safe_prompt = self.safety_filter.validate_input(prompt) if len(prompt) <= 4000 else prompt
+        if types is None:
+            raise FinPilotException(message="google-genai is unavailable", status_code=503)
         config = types.GenerateContentConfig(
             temperature=temperature,
             max_output_tokens=max_tokens,

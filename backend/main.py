@@ -2,11 +2,14 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from contextlib import asynccontextmanager
-from fastapi_limiter import FastAPILimiter
+try:
+    from fastapi_limiter import FastAPILimiter
+except ImportError:
+    FastAPILimiter = None
 
 from app.core.config import settings
 from app.core.database import engine, Base
-from app.core.redis import get_redis_client
+from app.core.redis import get_redis_client, is_in_memory_redis
 from app.core.logging import setup_logging
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.exceptions import FinPilotException, finpilot_exception_handler, global_exception_handler
@@ -16,9 +19,11 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialize Rate Limiter
+    # Initialize rate limiting only with a real Redis backend.
     redis_client = get_redis_client()
-    await FastAPILimiter.init(redis_client)
+    limiter_initialized = FastAPILimiter is not None and not is_in_memory_redis()
+    if limiter_initialized:
+        await FastAPILimiter.init(redis_client)
     
     # Start background workers
     from app.notifications.worker import run_worker_loop
@@ -32,7 +37,8 @@ async def lifespan(app: FastAPI):
     yield
     # Cleanup on shutdown
     worker_task.cancel()
-    await FastAPILimiter.close()
+    if limiter_initialized:
+        await FastAPILimiter.close()
     await redis_client.close()
 
 app = FastAPI(
@@ -67,6 +73,7 @@ async def root():
     return {"status": "online", "message": f"Welcome to {settings.PROJECT_NAME} API"}
 
 from app.api.system import router as system_router
+from app.api.demo import router as demo_router
 from app.api.auth import router as auth_router
 from app.api.identity import router as identity_router
 from app.api.oauth import router as oauth_router
@@ -84,6 +91,7 @@ from app.api.v1.agents import router as agents_router
 
 api_prefix = settings.API_V1_STR
 app.include_router(system_router, tags=["system"])
+app.include_router(demo_router, tags=["demo"])
 app.include_router(auth_router, prefix=f"{api_prefix}/auth", tags=["auth"])
 app.include_router(identity_router, prefix=f"{api_prefix}/users", tags=["users"])
 app.include_router(oauth_router, prefix=f"{api_prefix}/oauth/google", tags=["oauth"])

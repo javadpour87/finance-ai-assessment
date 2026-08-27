@@ -12,3 +12,17 @@ def test_exact_assessment_route_is_visible_in_openapi():
     openapi_paths = app.openapi()["paths"]
     assert "/agents/investment-strategy" in openapi_paths
     assert "post" in openapi_paths["/agents/investment-strategy"]
+
+
+def test_assessment_demo_route_is_exposed():
+    from main import app
+
+    paths = {route.path for route in app.routes}
+    assert "/demo" in paths
+
+
+def test_assessment_demo_credentials_are_login_schema_valid():
+    from app.schemas.auth import LoginRequest
+
+    login = LoginRequest(email="demo@finpilot.ai", password="DemoPass123!")
+    assert str(login.email) == "demo@finpilot.ai"

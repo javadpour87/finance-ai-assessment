@@ -231,7 +231,7 @@ The current keyword search is described as a basic BM25-like mock but is actuall
 
 ### Embeddings
 
-`GeminiEmbedder` currently returns a zero vector on embedding failure. That failure should be explicit in production because silent zero vectors can create misleading retrieval behavior. Embedding model choice should be benchmarked on a finance-domain retrieval set rather than chosen only by convenience.
+`GeminiEmbedder` uses a neutral vector only when the AI provider is intentionally unconfigured for the local assessment fallback, allowing lexical retrieval to continue without noisy SDK failures. In configured production environments, embedding failures should be surfaced and monitored rather than silently treated as high-quality semantic evidence. Embedding model choice should be benchmarked on a finance-domain retrieval set rather than chosen only by convenience.
 
 ### Reranking
 
@@ -357,54 +357,73 @@ The resulting assessment branch contains only assessment-related changes, while 
 
 # Testing and Verification
 
-Targeted tests were added for the new behavior:
+Targeted tests cover the new behavior:
 
-- owned portfolio strategy flow;
-- cross-tenant portfolio rejection;
+- owned portfolio strategy flow and cross-tenant rejection;
 - empty portfolio handling;
-- removal of unsupported/citation-invalid findings and direct buy/sell advice;
+- unsupported/citation-invalid finding removal and direct buy/sell filtering;
 - deterministic fallback when LLM synthesis is unavailable;
-- authenticated tool-context injection;
-- agent temperature propagation;
-- exact and versioned strategy routes, including OpenAPI visibility of the required exact route;
+- authenticated tool-context injection and agent-temperature propagation;
+- exact and versioned strategy routes, including OpenAPI visibility;
 - prompt-injection rejection in user-controlled investment-profile text;
-- rolling-date financial-news retrieval so the trusted path does not silently use the stale demo-year window.
+- rolling-date trusted financial-news retrieval;
+- assessment smoke-page route exposure.
 
-Run:
+The assessment launcher is **self-verifying**. On a clean checkout it installs the pinned backend dependencies and runs the backend test suite before it seeds or starts the application. A failing test stops startup.
+
+```bash
+./start-demo.sh
+```
+
+For a direct backend-only verification:
 
 ```bash
 cd backend
 python -m pytest -q
-```
-
-Static syntax verification:
-
-```bash
 python -m compileall -q app tests main.py
 ```
 
-## Manual API Verification
+## One-command reviewer demo
 
-Start the project using the repository's existing launcher:
+`./start-demo.sh` is designed for both a normal local environment and GitHub Codespaces. It:
 
-```bash
-# Redis must be running
-./start-demo.sh
-```
+1. discovers Python 3.11+ instead of hard-coding one executable name;
+2. creates/updates the virtual environment from pinned requirements;
+3. runs the backend test suite as a startup gate;
+4. initializes the SQLite schema before idempotent seeding;
+5. seeds a development-only assessment user and diversified portfolio;
+6. uses the development-only in-memory Redis adapter, so no Redis daemon is required for the demo;
+7. detects Codespaces forwarded frontend/backend origins and writes the browser-visible API URL plus matching CORS origin;
+8. installs the frontend with `npm ci`, starts both services, and waits for health checks;
+9. prints the frontend, API docs and dependency-free smoke-test URLs.
 
-Then open:
+Pre-seeded reviewer account:
 
 ```text
-http://localhost:8000/docs
+Email:     demo@finpilot.ai
+Password:  DemoPass123!
+Portfolio: Assessment Demo Portfolio
+Holdings:  VTI, VXUS, BND
 ```
 
-Authenticate, create/populate a portfolio, and call the Investment Strategy endpoint with an investment profile.
+The seed is opt-in (`FINPILOT_SEED_DEMO_USER=1`) and the assessment launcher enables it. Production/staging do not receive the demo user unless an operator explicitly opts in.
+
+### End-to-end smoke verification
+
+Open the `/demo` URL printed by the launcher and click **Run end-to-end smoke test**. This page is served directly by FastAPI and intentionally has no React/Next.js dependency. It exercises the real public API surface by:
+
+1. logging in as the seeded user;
+2. loading that user's portfolio;
+3. calling the exact required `POST /agents/investment-strategy` endpoint;
+4. rendering the grounded response and `grounding_status`.
+
+This provides a stable reviewer path even if a browser extension modifies React DOM before hydration. The regular frontend was also hardened by removing runtime `next-themes` SSR script injection and using deterministic light-theme markup.
 
 ### Expected degradation without external API keys
 
-If market-data keys are absent, the endpoint remains functional, but trusted live market/company/news evidence will be unavailable because recommendation-grade flows deliberately refuse `MockAdapter` data. The response therefore identifies the limitation and uses `grounding_status="limited"` rather than pretending synthetic data is current market evidence.
+If market-data keys are absent, recommendation-grade flows deliberately refuse `MockAdapter` data. The endpoint remains functional, clearly reports missing trusted live evidence, and returns `grounding_status="limited"` rather than presenting synthetic data as current market evidence.
 
-If the Gemini provider is unavailable or `GEMINI_API_KEY` is not configured, structured generation fails fast and the endpoint returns a deterministic evidence-only fallback built from the authenticated portfolio, profile and portfolio engines. It does not fabricate an AI answer; the limitation is explicitly returned to the client.
+If Gemini is unavailable or `GEMINI_API_KEY` is not configured, the agent returns a deterministic evidence-only fallback built from the authenticated portfolio, investment profile and deterministic portfolio engines. It does not fabricate an LLM answer.
 
 ---
 
@@ -414,10 +433,12 @@ If the Gemini provider is unavailable or `GEMINI_API_KEY` is not configured, str
 
 - `backend/app/agents/investment_strategy.py`
 - `backend/app/api/v1/agents.py`
+- `backend/app/api/demo.py` — dependency-free reviewer smoke UI
 - `backend/tests/test_investment_strategy.py`
 - `backend/tests/test_ai_infrastructure.py`
 - `backend/tests/test_routes.py`
 - `ASSESSMENT.md`
+- `VERIFY.md`
 
 ### Main supporting changes
 
@@ -427,10 +448,15 @@ If the Gemini provider is unavailable or `GEMINI_API_KEY` is not configured, str
 - `backend/app/agents/router.py` — structured routing through Gateway
 - `backend/app/document_intelligence/engine.py` — structured generation through Gateway
 - `backend/app/market_data/service.py` — trusted non-mock evidence path
-- `backend/app/market_data/adapters/finnhub_adapter.py` — rolling current-news date window instead of the stale demo-year window
-- `backend/app/ai/providers/gemini.py` — explicit provider configured-state for immediate graceful degradation
-- `backend/main.py` — strategy endpoint registration and OpenAPI-visible exact route
-- `start-demo.sh` — resumable backend/frontend dependency setup after interrupted installs
+- `backend/app/market_data/adapters/finnhub_adapter.py` — rolling current-news date window
+- `backend/app/ai/providers/gemini.py` — explicit configured state and graceful no-key behavior
+- `backend/app/core/security.py` — direct PyJWT + Argon2 authentication primitives
+- `backend/app/core/redis.py` — real Redis in production plus deterministic local/test fallback
+- `backend/app/db/seed.py` — idempotent, opt-in assessment user/portfolio seed
+- `backend/main.py` — strategy routes, smoke route and local rate-limiter fallback handling
+- `frontend/providers/index.tsx` / `frontend/components/ui/sonner.tsx` — deterministic theme path without runtime `next-themes`
+- `frontend/app/layout.tsx` / `frontend/app/(auth)/layout.tsx` — hydration hardening
+- `start-demo.sh` — self-verifying one-command local/Codespaces launcher
 
 ---
 

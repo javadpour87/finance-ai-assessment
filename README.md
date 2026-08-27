@@ -4,6 +4,14 @@ Portfolio management, market research, financial-news intelligence, wealth plann
 
 > **AI Engineer assessment submission:** see [`ASSESSMENT.md`](./ASSESSMENT.md) for the architecture review, Investment Strategy Agent design/implementation, RAG review, testing notes, and Git challenge decisions.
 
+### Assessment quick start
+
+```bash
+./start-demo.sh
+```
+
+The launcher installs pinned dependencies, runs backend tests before startup, initializes/seeds a clean local database, detects GitHub Codespaces URLs automatically, and starts both services. It prints a reviewer smoke-test URL (`/demo`) plus the pre-seeded account `demo@finpilot.ai` / `DemoPass123!`. See [`VERIFY.md`](./VERIFY.md).
+
 ---
 
 ## Overview
@@ -42,7 +50,7 @@ The app ships these primary views (explore them by running locally and signing u
 
 ## Tech Stack
 
-- **Backend:** FastAPI (Python 3.11), SQLAlchemy 2 (async), Alembic, Redis, Pydantic v2, python-jose, Argon2, Google GenAI.
+- **Backend:** FastAPI (Python 3.11+), SQLAlchemy 2 (async), Alembic, Redis, Pydantic v2, PyJWT, Argon2, Google GenAI.
 - **Frontend:** Next.js 16 (App Router, React 19, TypeScript), TanStack Query, Zustand, Tailwind CSS v4, ECharts, Framer Motion.
 - **Data:** PostgreSQL (production) or SQLite (local). Redis required (rate limiting, brute-force guard, AI memory).
 
@@ -67,7 +75,7 @@ The app ships these primary views (explore them by running locally and signing u
 
 - **Python 3.11+**
 - **Node.js 20+** (Next.js 16)
-- **Redis** running locally (`redis-server`, or `brew services start redis`)
+- **Redis** for the normal development/production path. The assessment launcher uses the development-only in-memory adapter, so Redis is not required for `./start-demo.sh`.
 - A database: SQLite works out of the box; PostgreSQL for production.
 
 ## Installation & Running Locally
