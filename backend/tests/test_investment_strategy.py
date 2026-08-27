@@ -299,6 +299,35 @@ async def test_byok_google_search_adds_live_research_without_persisting_key(db_s
 
 
 @pytest.mark.asyncio
+async def test_no_key_still_performs_live_public_web_research(db_session):
+    user1, _, p1, _ = await seed_users_and_portfolios(db_session)
+    agent = InvestmentStrategyAgent(
+        FailingGateway(),
+        NoLiveMarketData(),
+        rag_retriever=None,
+        public_web_researcher=FakePublicWebResearcher(),
+    )
+    request = InvestmentStrategyRequest(
+        portfolio_id=p1.id,
+        profile=InvestmentProfile(
+            risk_tolerance="moderate",
+            time_horizon_years=15,
+            primary_goal="retirement",
+            liquidity_needs="low",
+        ),
+        question="Search current market context.",
+        enable_live_search=True,
+    )
+
+    response = await agent.analyze(db_session, user1.id, request)
+    assert response.research_trace.mode == "public-web-rag"
+    assert response.research_trace.api_key_supplied is False
+    assert response.research_trace.live_web_sources_retrieved >= 1
+    assert response.research_trace.search_queries
+    assert any(s.id.startswith("PUBLIC:") and s.url for s in response.sources)
+
+
+@pytest.mark.asyncio
 async def test_offline_embedding_has_nonzero_deterministic_vector():
     from app.document_intelligence.embedder import GeminiEmbedder
 
@@ -313,14 +342,35 @@ class FailingWebResearcher:
         raise FinPilotException(message="Google Search grounding failed (HTTP 400): invalid API key", status_code=502)
 
 
+class FakePublicWebResearcher:
+    async def search(self, *, tickers: list[str], question: str | None = None):
+        from app.agents.public_web_research import PublicWebResearchResult, PublicWebSource
+
+        return PublicWebResearchResult(
+            sources=[
+                PublicWebSource(
+                    category="news",
+                    title="Current public headline for AAA",
+                    url="https://example.com/current-news",
+                    summary="Current public-web headline retrieved without an API key.",
+                    ticker="AAA",
+                    provider="Google News RSS",
+                )
+            ],
+            queries=["AAA ETF fund market outlook financial news"],
+            providers=["Google News RSS"],
+        )
+
+
 @pytest.mark.asyncio
-async def test_byok_live_search_fails_closed_instead_of_silent_rag_fallback(db_session):
+async def test_byok_failure_falls_back_to_live_public_web_research(db_session):
     user1, _, p1, _ = await seed_users_and_portfolios(db_session)
     agent = InvestmentStrategyAgent(
-        FakeGateway(),
+        FailingGateway(),
         NoLiveMarketData(),
         rag_retriever=None,
         web_researcher=FailingWebResearcher(),
+        public_web_researcher=FakePublicWebResearcher(),
     )
     request = InvestmentStrategyRequest(
         portfolio_id=p1.id,
@@ -335,7 +385,11 @@ async def test_byok_live_search_fails_closed_instead_of_silent_rag_fallback(db_s
         enable_live_search=True,
     )
 
-    with pytest.raises(FinPilotException) as exc:
-        await agent.analyze(db_session, user1.id, request)
-    assert exc.value.status_code == 502
-    assert "Google Search" in exc.value.message
+    response = await agent.analyze(db_session, user1.id, request)
+    assert response.research_trace.mode == "public-web-rag"
+    assert response.research_trace.api_key_supplied is True
+    assert response.research_trace.live_web_sources_retrieved >= 1
+    assert response.research_trace.research_provider == "Google News RSS"
+    assert response.research_trace.fallback_reason
+    assert any(s.url == "https://example.com/current-news" for s in response.sources)
+    assert any("Current research surfaced the headline" in f.statement for f in response.portfolio_review)

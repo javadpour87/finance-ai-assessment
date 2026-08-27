@@ -27,13 +27,16 @@ type Strategy = {
   sources: Source[];
   disclaimer: string;
   research_trace: {
-    mode: 'live-google-search' | 'self-contained-rag' | 'portfolio-only';
+    mode: 'live-google-search' | 'public-web-rag' | 'self-contained-rag' | 'portfolio-only';
     api_key_supplied: boolean;
     rag_chunks_retrieved: number;
     live_web_sources_retrieved: number;
     search_queries: string[];
     synthesis: 'gemini' | 'deterministic-fallback';
     live_model?: string | null;
+    research_provider?: string | null;
+    fallback_reason?: string | null;
+    elapsed_ms: number;
   };
 };
 
@@ -174,7 +177,7 @@ export function InvestmentStrategyWorkspace() {
               />
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
                 Bring your own key (BYOK). It is sent only with this strategy request, kept in memory, and is not stored by FinPilot.
-                With a key, live Google Search is mandatory: FinPilot will verify search metadata and web citations and will show an error instead of silently falling back. Without a key, it runs the self-contained RAG evidence pack.
+                With a key, FinPilot first tries Gemini Grounding with Google Search. If the key has no quota or the model is unavailable, it automatically switches to credential-free public web research. Without a key, it still searches current public web sources, then combines them with the user-scoped RAG evidence pack.
               </p>
             </div>
             <div>
@@ -183,17 +186,17 @@ export function InvestmentStrategyWorkspace() {
             </div>
             <Button className="w-full" size="lg" disabled={!portfolio || strategy.isPending} onClick={runStrategy}>
               {strategy.isPending ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Validating key + searching Google…' : 'Retrieving RAG + analyzing…'}</>
-              ) : googleApiKey.trim() ? 'Run verified live Google Search' : 'Run RAG + generate strategy'}
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Trying Gemini search, then public web if needed…' : 'Searching public web + retrieving RAG…'}</>
+              ) : googleApiKey.trim() ? 'Search web + generate strategy' : 'Search public web + RAG + generate'}
             </Button>
             {googleApiKey.trim() && !strategy.isPending && (
               <p className="text-xs leading-5 text-muted-foreground">
-                Keyed mode is fail-closed: a result is shown only after Google Search grounding returns verified search-query metadata and at least one web citation.
+                The key is preferred, not required. If Gemini is rate-limited or out of quota, the page will continue with live credential-free public web research and will show that fallback explicitly.
               </p>
             )}
             {strategy.isError && (
               <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                <div className="font-semibold">Live research failed — no fallback answer was generated.</div>
+                <div className="font-semibold">Research request failed.</div>
                 <div className="mt-1">{String((strategy.error as any)?.response?.data?.error?.message ?? (strategy.error as any)?.response?.data?.message ?? (strategy.error as any)?.response?.data?.detail ?? strategy.error.message)}</div>
               </div>
             )}
@@ -207,7 +210,7 @@ export function InvestmentStrategyWorkspace() {
                 <ShieldCheck className="mb-4 h-10 w-10 text-primary" />
                 <h2 className="text-xl font-semibold">Ready for research-backed analysis</h2>
                 <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-                  No key is required: the default path retrieves the bundled user-scoped RAG evidence pack. Paste your own Google Gemini API key to add live Google Search grounding and current web citations before strategy synthesis.
+                  No key is required. The default path searches current public financial web sources, retrieves the bundled user-scoped RAG evidence, and combines both with authenticated portfolio analytics. A Gemini key upgrades the search path when quota is available.
                 </p>
               </CardContent>
             </Card>
@@ -219,24 +222,28 @@ export function InvestmentStrategyWorkspace() {
                     <CardTitle>Executive summary</CardTitle>
                     <span className={`rounded-full px-3 py-1 text-xs font-semibold ${strategy.data.research_trace.mode === 'live-google-search' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-blue-500/10 text-blue-700'}`}>
                       {strategy.data.research_trace.mode === 'live-google-search'
-                        ? 'Live Google Search + RAG completed'
-                        : strategy.data.research_trace.mode === 'self-contained-rag'
-                          ? 'RAG strategy generated'
-                          : 'Strategy generated'}
+                        ? 'Gemini Google Search + RAG completed'
+                        : strategy.data.research_trace.mode === 'public-web-rag'
+                          ? 'Public web search + RAG completed'
+                          : strategy.data.research_trace.mode === 'self-contained-rag'
+                            ? 'Offline RAG fallback generated'
+                            : 'Portfolio evidence strategy generated'}
                     </span>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <div className={`mb-4 rounded-lg border p-3 text-sm leading-6 ${strategy.data.research_trace.mode === 'live-google-search' ? 'border-emerald-500/20 bg-emerald-500/5' : 'border-blue-500/20 bg-blue-500/5'}`}>
                     <span className="font-semibold text-foreground">
-                      {strategy.data.research_trace.mode === 'live-google-search' ? 'Live research completed.' : strategy.data.research_trace.mode === 'self-contained-rag' ? 'Self-contained RAG research completed.' : 'Portfolio evidence mode.'}
+                      {strategy.data.research_trace.mode === 'live-google-search' ? 'Gemini live research completed.' : strategy.data.research_trace.mode === 'public-web-rag' ? 'Credential-free live web research completed.' : strategy.data.research_trace.mode === 'self-contained-rag' ? 'Offline RAG fallback completed.' : 'Portfolio evidence mode.'}
                     </span>{' '}
                     <span className="text-muted-foreground">
                       {strategy.data.research_trace.mode === 'live-google-search'
                         ? 'Gemini used Google Search grounding for current public web research, then combined it with portfolio analytics and RAG evidence.'
-                        : strategy.data.research_trace.mode === 'self-contained-rag'
-                          ? 'No external credential was required. The agent retrieved the bundled assessment research snapshots through the same user-scoped RAG pipeline.'
-                          : 'The agent completed analysis from authenticated portfolio/profile evidence and deterministic analytics.'}
+                        : strategy.data.research_trace.mode === 'public-web-rag'
+                          ? 'The agent performed live credential-free public web research (current headlines/market snapshots), retrieved user-scoped RAG evidence, and generated the strategy from those sources.'
+                          : strategy.data.research_trace.mode === 'self-contained-rag'
+                            ? 'Outbound public web research was unavailable, so the agent transparently used the bundled user-scoped RAG evidence pack.'
+                            : 'The agent completed analysis from authenticated portfolio/profile evidence and deterministic analytics.'}
                     </span>
                     {strategy.data.grounding_status === 'limited' && <span className="ml-1 text-xs text-muted-foreground">Technical grounding status: limited because one or more evidence classes were unavailable.</span>}
                   </div>
@@ -251,15 +258,22 @@ export function InvestmentStrategyWorkspace() {
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research mode</div><div className="mt-1 font-semibold">{strategy.data.research_trace.mode}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">RAG chunks retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.rag_chunks_retrieved}</div></div>
-                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live web sources</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.live_web_sources_retrieved}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Web sources retrieved</div><div className="mt-1 text-xl font-bold">{strategy.data.research_trace.live_web_sources_retrieved}</div></div>
                     <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Synthesis</div><div className="mt-1 font-semibold">{strategy.data.research_trace.synthesis}</div></div>
+                    <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Research time</div><div className="mt-1 font-semibold">{(strategy.data.research_trace.elapsed_ms / 1000).toFixed(1)} s</div></div>
                     {strategy.data.research_trace.live_model && (
                       <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">Live Gemini model</div><div className="mt-1 font-semibold">{strategy.data.research_trace.live_model}</div></div>
                     )}
                   </div>
+                  {strategy.data.research_trace.research_provider && (
+                    <div className="rounded-lg border p-3 text-sm"><span className="font-semibold">Research provider:</span> {strategy.data.research_trace.research_provider}</div>
+                  )}
+                  {strategy.data.research_trace.fallback_reason && (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm"><span className="font-semibold">Fallback used:</span> {strategy.data.research_trace.fallback_reason}</div>
+                  )}
                   {strategy.data.research_trace.search_queries.length > 0 && (
                     <div>
-                      <div className="mb-2 text-sm font-semibold">Google Search queries executed</div>
+                      <div className="mb-2 text-sm font-semibold">Search queries executed</div>
                       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                         {strategy.data.research_trace.search_queries.map((q, i) => <li key={i}>{q}</li>)}
                       </ul>
@@ -278,6 +292,7 @@ export function InvestmentStrategyWorkspace() {
                       <div key={s.id} className="rounded-lg border p-3 text-sm">
                         <div className="font-semibold">[{s.id}] {s.category}</div>
                         <div className="mt-1 text-xs text-muted-foreground">{s.source} · {s.data_quality}</div>
+                        {s.as_of && <div className="mt-1 text-xs text-muted-foreground">As of: {s.as_of}</div>}
                         {s.url && (
                           <a href={s.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                             Open web source <ExternalLink className="h-3 w-3" />

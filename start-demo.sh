@@ -145,7 +145,7 @@ STRATEGY_CODE="$(curl -sS -o /tmp/finpilot_strategy_smoke.json -w '%{http_code}'
   -X POST http://localhost:8000/agents/investment-strategy \
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d "{\"portfolio_id\":$PORTFOLIO_ID,\"profile\":{\"risk_tolerance\":\"moderate\",\"time_horizon_years\":15,\"primary_goal\":\"retirement\",\"liquidity_needs\":\"low\",\"constraints\":[]},\"question\":\"How should I think about diversification for the next 15 years?\",\"max_research_holdings\":3}")"
+  -d "{\"portfolio_id\":$PORTFOLIO_ID,\"profile\":{\"risk_tolerance\":\"moderate\",\"time_horizon_years\":15,\"primary_goal\":\"retirement\",\"liquidity_needs\":\"low\",\"constraints\":[]},\"question\":\"How should I think about diversification for the next 15 years?\",\"max_research_holdings\":3,\"enable_live_search\":false}")"
 if [ "$STRATEGY_CODE" != "200" ]; then
   echo "ERROR: Investment Strategy smoke test returned HTTP $STRATEGY_CODE." >&2
   cat /tmp/finpilot_strategy_smoke.json >&2 || true
@@ -206,9 +206,10 @@ cat <<INFO
   Use "Investment Strategy" in the sidebar to run the exact
   POST /agents/investment-strategy assessment flow.
 
-  Optional: paste your own Google Gemini API key in the Strategy page
-  to enable live Google Search grounding. The key is not stored.
-  Without a key, the self-contained user-scoped RAG pack is used.
+  The Strategy page performs live public-web research even without a key,
+  then combines current web evidence with user-scoped RAG + portfolio analytics.
+  Optional: paste a Google Gemini API key to prefer Gemini Grounding.
+  If the key is out of quota, the public-web path is used automatically.
 ======================================================================
 INFO
 

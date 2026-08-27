@@ -20,11 +20,11 @@ The launcher prints the correct local or GitHub Codespaces URLs. The backend `/d
 
 ## Notes
 
-- No external key is required for the reviewer smoke path: the default Strategy flow retrieves the bundled user-scoped Hybrid RAG evidence pack.
-- Reviewers can optionally paste their own Google Gemini API key in the Strategy page to run live Gemini Grounding with Google Search. The key is request-scoped and is not stored. When a key is supplied, live search is fail-closed: verified search metadata and web citations are required, otherwise the UI shows an error and no fallback answer is presented. The adapter uses current Flash model failover (`gemini-3.7-flash` → `gemini-3.6-flash` → `gemini-3.5-flash`) and surfaces the model that succeeded.
-- Without trusted structured quote/profile providers, deterministic valuation may still use recorded cost basis as an explicitly labeled proxy; live Google Search context is kept separate from deterministic portfolio calculations.
+- No external key is required. The launcher smoke path intentionally verifies the reproducible RAG-only fallback, while the interactive Strategy page enables live credential-free public-web research by default.
+- The Strategy page performs credential-free live public-web research even with no API key (Google News RSS with Bing/Yahoo fallback plus Stooq market snapshots), then combines that evidence with user-scoped RAG. A reviewer can optionally paste a Google Gemini API key to prefer Gemini Grounding with Google Search. The key is request-scoped and is not stored; quota/model failures transparently fall back to the public-web path and are surfaced in `research_trace`.
+- Without trusted structured quote/profile providers, deterministic valuation may still use recorded cost basis as an explicitly labeled proxy; live public-web/Google Search context is kept separate from deterministic portfolio calculations.
 - The final ZIP intentionally includes `.git` because the assessment requires Git history.
 
 ## Assessment demo UI
 
-After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow. The page shows the research mode, RAG chunk count, live web-source count, search queries, evidence snippets, and citations. Without a key it runs self-contained RAG; with a reviewer-supplied Google Gemini API key it performs live Google Search grounding.
+After login, use **Investment Strategy** in the sidebar (route `/investment-strategy`) to run the exact `POST /agents/investment-strategy` flow. The page shows the research mode, RAG chunk count, live web-source count, search queries, evidence snippets, and citations. Without a key it performs live credential-free public-web research + RAG; with a reviewer-supplied Google Gemini API key it first attempts Gemini Google Search grounding. Offline self-contained RAG is only the final network-unavailable fallback.

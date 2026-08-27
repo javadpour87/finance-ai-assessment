@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.document_intelligence.retriever import HybridRetriever
 from app.demo_evidence.pack import ensure_demo_evidence_for_user
 from app.market_data.service import MarketDataService
+from app.agents.public_web_research import PublicWebResearch
 from app.schemas.user import UserProfileResponse
 
 # Reuse the existing user-scoped document retriever. Importing it here avoids
@@ -25,6 +26,7 @@ _strategy_agent = InvestmentStrategyAgent(
     market_data_service=MarketDataService(),
     rag_retriever=rag_engine.retriever,
     rag_seed_hook=ensure_demo_evidence_for_user,
+    public_web_researcher=PublicWebResearch(),
 )
 
 

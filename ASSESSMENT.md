@@ -126,22 +126,22 @@ Trusted quote/profile context is collected for all holdings to support portfolio
 
 ### 5. The reviewer can bring a Google Gemini key for live research, but no key is required
 
-The Strategy UI exposes an **optional, request-scoped BYOK field**. If a reviewer pastes a Google Gemini API key, the backend uses Gemini **Grounding with Google Search** to retrieve current public market/company/news context and web citations before strategy synthesis. The credential is represented as `SecretStr`, is never persisted to the database, is never returned to the browser, and is held only for the lifetime of the request. Keyed mode is fail-closed: the backend requires verifiable Google Search query metadata plus at least one web citation. Because Gemini model availability can differ across accounts, the live-search adapter tries the current supported Flash sequence (`gemini-3.7-flash` → `gemini-3.6-flash` → `gemini-3.5-flash`) and records the model that actually succeeded. If that live search fails, the request returns an explicit error rather than silently displaying the no-key RAG fallback as if live research succeeded.
+The Strategy UI exposes an **optional, request-scoped BYOK field**. If a reviewer pastes a Google Gemini API key, the backend first tries Gemini **Grounding with Google Search** and requires verified search-query metadata plus web citations before marking that path successful. The credential is represented as `SecretStr`, is never persisted to the database, is never returned to the browser, and is held only for the lifetime of the request. Because model/quota availability differs across accounts, the adapter tries the supported Flash sequence and records the model that actually succeeded. If the reviewer key is invalid, out of quota, rate-limited, or its model is unavailable, FinPilot transparently switches to the credential-free public-web research path rather than returning a canned answer or aborting the assessment flow.
 
-If no key is supplied, the feature still demonstrates the full retrieval path through a bundled, explicitly **non-live assessment evidence pack**. The pack is cloned into the existing user-scoped RAG store, embedded with a deterministic local feature-hash fallback when Gemini embeddings are unavailable, retrieved with the existing vector + lexical RRF pipeline, and surfaced in the response as `demo-snapshot` evidence. This makes the reviewer path reproducible while clearly distinguishing snapshots from current web facts.
+**No API key is required for live research.** The default path performs current public-web retrieval using multiple credential-free sources (Google News RSS with Bing/Yahoo RSS fallback plus Stooq market snapshots), then combines those live sources with the existing user-scoped RAG retriever. The bundled, explicitly non-live assessment evidence pack remains a final fallback only when outbound public-web sources are unavailable. The pack is cloned into the existing RAG store, embedded with the deterministic local feature-hash fallback when Gemini embeddings are unavailable, and retrieved through vector + lexical RRF. The response labels each source as `live`, `retrieved`, or `demo-snapshot`, so the reviewer can distinguish current web evidence from reproducible offline evidence.
 
-The fallback order is therefore:
+The execution order is therefore:
 
 1. authenticated portfolio/profile + deterministic analytics;
 2. existing trusted finance providers when configured;
-3. user-scoped uploaded-document RAG;
-4. self-contained assessment RAG pack;
-5. optional BYOK live Google Search grounding;
-6. Gemini synthesis when a model key is available;
-7. citation/policy validation;
-8. deterministic grounded synthesis fallback if the model call is unavailable.
+3. user-scoped uploaded-document RAG plus the assessment evidence pack;
+4. current web research: prefer BYOK Gemini Google Search when a usable key is supplied, otherwise use credential-free public web sources;
+5. if the supplied Gemini key is unavailable/out of quota, automatically continue with the credential-free public-web path;
+6. if outbound web access is unavailable, continue transparently with RAG-only evidence;
+7. use Gemini synthesis when available, otherwise deterministic evidence synthesis over the retrieved sources;
+8. citation/policy validation before returning the structured response.
 
-The response includes a `research_trace` showing the selected research mode, number of RAG chunks, number of live web sources, executed Google Search queries, and whether synthesis used Gemini or the deterministic fallback.
+The response includes a `research_trace` showing the selected research mode, number of RAG chunks, number of web sources, executed search queries, and whether synthesis used Gemini or the deterministic fallback.
 
 ### 6. User/profile input is separated from trusted strategy instructions
 
@@ -203,7 +203,7 @@ POST /api/v1/agents/investment-strategy
 The response includes:
 
 - `grounding_status`
-- `research_trace` (`live-google-search`, `self-contained-rag`, or `portfolio-only`)
+- `research_trace` (`live-google-search`, `public-web-rag`, `self-contained-rag`, or `portfolio-only`)
 - grounded `executive_summary`
 - portfolio review
 - asset-allocation findings
@@ -456,7 +456,7 @@ This provides a stable reviewer path even if a browser extension modifies React 
 
 If market-data keys are absent, recommendation-grade flows deliberately refuse `MockAdapter` data. The endpoint remains functional, clearly reports missing trusted live evidence, and returns `grounding_status="limited"` rather than presenting synthetic data as current market evidence.
 
-If no external credential is supplied, the launcher still exercises the user-scoped Hybrid RAG path using the bundled non-live assessment evidence pack, authenticated portfolio/profile data, and deterministic portfolio analytics. If Gemini synthesis is unavailable, the response uses a deterministic grounded synthesis fallback rather than fabricating an LLM answer. A reviewer can optionally paste their own Google Gemini API key in the Strategy UI to add live Google Search grounding and current web citations; the key is request-scoped and is not stored.
+In the interactive Strategy UI, no external credential is required: the agent first searches credential-free current public web sources and combines them with user-scoped Hybrid RAG, authenticated portfolio/profile data, and deterministic portfolio analytics. The launcher smoke gate disables external research deliberately so startup remains reproducible and verifies the offline RAG fallback independently. If Gemini synthesis is unavailable, the response uses deterministic evidence synthesis over the retrieved sources rather than fabricating an LLM answer. A reviewer can optionally paste a Google Gemini API key to prefer Gemini Google Search grounding; if that key is out of quota, the public-web path is used transparently.
 
 ---
 

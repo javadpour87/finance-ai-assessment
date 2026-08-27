@@ -26,7 +26,7 @@ Open the `Smoke UI` URL printed by the launcher (backend `/demo`) and click **Ru
 3. call the exact required `POST /agents/investment-strategy` route,
 4. render the grounded response.
 
-No Gemini or market-data key is required for this smoke test. The no-key path now seeds and retrieves a small user-scoped assessment RAG pack, verifies `research_trace.mode="self-contained-rag"` with at least one retrieved chunk, and then uses deterministic grounded synthesis if Gemini is unavailable. In the regular Strategy UI, a reviewer may optionally paste their own Google Gemini API key to add live Google Search grounding; the key is request-scoped and is not stored.
+No Gemini or market-data key is required for the launcher smoke test. The smoke request explicitly sets `enable_live_search=false` so startup is reproducible and independently verifies `research_trace.mode="self-contained-rag"` with at least one retrieved chunk. In the regular Strategy UI, live search is enabled: with no key the agent searches credential-free public web sources + RAG; a reviewer may optionally paste a Google Gemini key to prefer Gemini Grounding.
 
 ## Browser-extension note
 
@@ -70,17 +70,17 @@ Post-change checks in the final package:
 - `git-assessment` contains no typo-history commits and no `payment.txt`: **pass**;
 - `feature/payment` contains `payment.txt`: **pass**.
 
-The underlying verified source snapshot already recorded **12 passing backend tests** and a real HTTP login/portfolio/strategy smoke test. The final launcher repeats those tests with the project's pinned dependencies in a normal checkout/Codespace before the UI is allowed to start.
+The repository now contains **23 targeted backend tests** across routes, grounding, ownership, RAG, Google grounding, public-web retrieval, and demo behavior. The final launcher runs the full pinned test suite plus the real HTTP login/portfolio/strategy smoke gate in a normal checkout/Codespace before the UI is allowed to start.
 
 ## Research-path upgrade — 2026-08-27
 
 The reviewer-facing Strategy flow now demonstrates both execution modes explicitly:
 
-- **No key:** per-user self-contained research snapshots are inserted into the existing in-memory RAG store, embedded with a deterministic local feature-hash fallback when Gemini embeddings are unavailable, and retrieved through the existing vector + lexical RRF retriever.
+- **No key:** the interactive Strategy request performs live credential-free public-web research (Google News RSS with Bing/Yahoo fallback plus Stooq market snapshots) and combines it with per-user RAG retrieval. The self-contained snapshots remain the network-unavailable fallback.
 - **Reviewer BYOK:** an optional Google Gemini API key field enables live Gemini Grounding with Google Search. The key uses `SecretStr`, is sent only in the strategy request, is never persisted, and is not returned in the response.
-- **Research trace:** every strategy response reports research mode, RAG chunk count, live web-source count, Google Search queries, and synthesis mode.
+- **Research trace:** every strategy response reports research mode, RAG chunk count, web-source count, executed research queries, synthesis mode, provider, fallback reason, and research elapsed time.
 - **Evidence UI:** retrieved RAG snippets and live web citations are visible in the browser; live source URLs are clickable.
-- **Fail-closed BYOK:** if no key is supplied, the self-contained RAG path is used. If a reviewer supplies a key, live Google Search becomes mandatory; an invalid key, unavailable grounding capability, missing search metadata, or missing web citations returns an explicit error and no fallback answer is shown. Model availability is handled by trying `gemini-3.7-flash`, then `gemini-3.6-flash`, then `gemini-3.5-flash`, and the successful live model is included in the research trace.
+- **Resilient BYOK:** a supplied key first attempts verified Gemini Google Search grounding. Invalid keys, quota/rate-limit failures, unavailable models, or missing grounding metadata trigger an explicit credential-free public-web fallback. `research_trace.fallback_reason` records why. If public web is also unavailable, the response clearly falls back to the bundled RAG pack.
 
 The launcher smoke gate now additionally fails startup if the no-key strategy path does not retrieve the self-contained RAG pack.
 
