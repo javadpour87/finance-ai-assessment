@@ -8,6 +8,7 @@ from app.core.exceptions import FinPilotException
 from app.models.portfolio import Holding, Portfolio
 from app.models.user import User
 from app.agents.investment_strategy import (
+    EvidenceSource,
     InvestmentProfile,
     InvestmentStrategyAgent,
     InvestmentStrategyRequest,
