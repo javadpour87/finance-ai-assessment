@@ -21,7 +21,7 @@ The launcher prints the correct local or GitHub Codespaces URLs. The backend `/d
 ## Notes
 
 - No external key is required for the reviewer smoke path: the default Strategy flow retrieves the bundled user-scoped Hybrid RAG evidence pack.
-- Reviewers can optionally paste their own Google Gemini API key in the Strategy page to run live Gemini Grounding with Google Search. The key is request-scoped and is not stored.
+- Reviewers can optionally paste their own Google Gemini API key in the Strategy page to run live Gemini Grounding with Google Search. The key is request-scoped and is not stored. When a key is supplied, live search is fail-closed: verified search metadata and web citations are required, otherwise the UI shows an error and no fallback answer is presented.
 - Without trusted structured quote/profile providers, deterministic valuation may still use recorded cost basis as an explicitly labeled proxy; live Google Search context is kept separate from deterministic portfolio calculations.
 - The final ZIP intentionally includes `.git` because the assessment requires Git history.
 

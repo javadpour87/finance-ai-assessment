@@ -92,6 +92,13 @@ export function InvestmentStrategyWorkspace() {
     },
   });
 
+  const runStrategy = () => {
+    // Never leave an older fallback result on screen while a new keyed request is
+    // being attempted. A live-search failure must be visibly a failure.
+    strategy.reset();
+    strategy.mutate();
+  };
+
   const sections = useMemo(() => strategy.data ? [
     ['Portfolio review', strategy.data.portfolio_review],
     ['Asset allocation', strategy.data.asset_allocation],
@@ -166,19 +173,29 @@ export function InvestmentStrategyWorkspace() {
               />
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
                 Bring your own key (BYOK). It is sent only with this strategy request, kept in memory, and is not stored by FinPilot.
-                With a key, the agent performs live Gemini Grounding with Google Search. Without one, it runs the self-contained RAG evidence pack.
+                With a key, live Google Search is mandatory: FinPilot will verify search metadata and web citations and will show an error instead of silently falling back. Without a key, it runs the self-contained RAG evidence pack.
               </p>
             </div>
             <div>
               <Label>Question</Label>
               <Textarea className="mt-2 min-h-28" value={question} onChange={(e) => setQuestion(e.target.value)} />
             </div>
-            <Button className="w-full" size="lg" disabled={!portfolio || strategy.isPending} onClick={() => strategy.mutate()}>
+            <Button className="w-full" size="lg" disabled={!portfolio || strategy.isPending} onClick={runStrategy}>
               {strategy.isPending ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Searching + analyzing…' : 'Retrieving + analyzing…'}</>
-              ) : googleApiKey.trim() ? 'Search web + generate strategy' : 'Run RAG + generate strategy'}
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{googleApiKey.trim() ? 'Validating key + searching Google…' : 'Retrieving RAG + analyzing…'}</>
+              ) : googleApiKey.trim() ? 'Run verified live Google Search' : 'Run RAG + generate strategy'}
             </Button>
-            {strategy.isError && <p className="text-sm text-destructive">{String((strategy.error as any)?.response?.data?.message ?? (strategy.error as any)?.response?.data?.detail ?? strategy.error.message)}</p>}
+            {googleApiKey.trim() && !strategy.isPending && (
+              <p className="text-xs leading-5 text-muted-foreground">
+                Keyed mode is fail-closed: a result is shown only after Google Search grounding returns verified search-query metadata and at least one web citation.
+              </p>
+            )}
+            {strategy.isError && (
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                <div className="font-semibold">Live research failed — no fallback answer was generated.</div>
+                <div className="mt-1">{String((strategy.error as any)?.response?.data?.error?.message ?? (strategy.error as any)?.response?.data?.message ?? (strategy.error as any)?.response?.data?.detail ?? strategy.error.message)}</div>
+              </div>
+            )}
           </CardContent>
         </Card>
 

@@ -19,3 +19,81 @@ def test_google_grounding_parser_extracts_text_citations_and_queries():
     citations, queries = GoogleSearchResearch._extract_citations(candidate)
     assert [c.url for c in citations] == ["https://example.com/a", "https://example.com/b"]
     assert queries == ["VTI latest research"]
+
+
+class _FakeHTTPResponse:
+    def __init__(self, status_code: int, payload: dict):
+        self.status_code = status_code
+        self._payload = payload
+        self.headers = {}
+
+    def json(self):
+        return self._payload
+
+
+class _FakeAsyncClient:
+    response = None
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, *args, **kwargs):
+        return type(self).response
+
+
+@pytest.mark.asyncio
+async def test_live_search_requires_verified_query_metadata_and_web_citations(monkeypatch):
+    import app.agents.google_search_research as module
+    from app.core.exceptions import FinPilotException
+
+    _FakeAsyncClient.response = _FakeHTTPResponse(
+        200,
+        {
+            "candidates": [
+                {
+                    "content": {"parts": [{"text": "Model text with no verified web grounding"}]},
+                    "groundingMetadata": {"webSearchQueries": [], "groundingChunks": []},
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr(module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    with pytest.raises(FinPilotException) as exc:
+        await GoogleSearchResearch().search(api_key="test-key", query="current VTI news")
+    assert exc.value.status_code == 502
+    assert "not verified" in exc.value.message.lower() or "no web citations" in exc.value.message.lower()
+
+
+@pytest.mark.asyncio
+async def test_live_search_accepts_only_grounded_web_result(monkeypatch):
+    import app.agents.google_search_research as module
+
+    _FakeAsyncClient.response = _FakeHTTPResponse(
+        200,
+        {
+            "candidates": [
+                {
+                    "content": {"parts": [{"text": "Verified current research"}]},
+                    "groundingMetadata": {
+                        "webSearchQueries": ["VTI current market news"],
+                        "groundingChunks": [
+                            {"web": {"title": "Primary source", "uri": "https://example.com/current"}}
+                        ],
+                    },
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr(module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    result = await GoogleSearchResearch().search(api_key="test-key", query="current VTI news")
+    assert result.queries == ["VTI current market news"]
+    assert [item.url for item in result.citations] == ["https://example.com/current"]
+    assert result.text == "Verified current research"

@@ -306,3 +306,35 @@ async def test_offline_embedding_has_nonzero_deterministic_vector():
     assert v1 == v2
     assert len(v1) == 768
     assert any(abs(x) > 0 for x in v1)
+
+class FailingWebResearcher:
+    async def search(self, *, api_key: str, query: str):
+        raise FinPilotException(message="Google Search grounding failed (HTTP 400): invalid API key", status_code=502)
+
+
+@pytest.mark.asyncio
+async def test_byok_live_search_fails_closed_instead_of_silent_rag_fallback(db_session):
+    user1, _, p1, _ = await seed_users_and_portfolios(db_session)
+    agent = InvestmentStrategyAgent(
+        FakeGateway(),
+        NoLiveMarketData(),
+        rag_retriever=None,
+        web_researcher=FailingWebResearcher(),
+    )
+    request = InvestmentStrategyRequest(
+        portfolio_id=p1.id,
+        profile=InvestmentProfile(
+            risk_tolerance="moderate",
+            time_horizon_years=15,
+            primary_goal="retirement",
+            liquidity_needs="low",
+        ),
+        question="Search current news and assess the portfolio.",
+        google_api_key="bad-key",
+        enable_live_search=True,
+    )
+
+    with pytest.raises(FinPilotException) as exc:
+        await agent.analyze(db_session, user1.id, request)
+    assert exc.value.status_code == 502
+    assert "Google Search" in exc.value.message

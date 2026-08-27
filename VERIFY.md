@@ -80,7 +80,7 @@ The reviewer-facing Strategy flow now demonstrates both execution modes explicit
 - **Reviewer BYOK:** an optional Google Gemini API key field enables live Gemini Grounding with Google Search. The key uses `SecretStr`, is sent only in the strategy request, is never persisted, and is not returned in the response.
 - **Research trace:** every strategy response reports research mode, RAG chunk count, live web-source count, Google Search queries, and synthesis mode.
 - **Evidence UI:** retrieved RAG snippets and live web citations are visible in the browser; live source URLs are clickable.
-- **Safe degradation:** an invalid/missing live key falls back to self-contained RAG instead of failing the strategy request.
+- **Fail-closed BYOK:** if no key is supplied, the self-contained RAG path is used. If a reviewer supplies a key, live Google Search becomes mandatory; an invalid key, unavailable grounding capability, missing search metadata, or missing web citations returns an explicit error and no fallback answer is shown.
 
 The launcher smoke gate now additionally fails startup if the no-key strategy path does not retrieve the self-contained RAG pack.
 

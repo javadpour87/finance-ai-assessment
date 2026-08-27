@@ -373,22 +373,39 @@ class InvestmentStrategyAgent:
             if full_research:
                 evidence.extend(await self._document_evidence(user_id, ticker))
 
-        # Optional BYOK live research. A reviewer can paste their own Google Gemini
-        # API key in the UI; the key is used only for this request and never stored.
+        # BYOK semantics are intentionally strict. If a reviewer supplies a key,
+        # the request promises live Google Search; silently falling back would make
+        # the UI look successful even though no live research happened. No-key mode
+        # still uses the self-contained RAG pack, but keyed mode fails closed.
         if research_meta["api_key_supplied"] and request.enable_live_search:
             try:
                 live_evidence, search_queries = await self._live_google_evidence(
                     request, sorted(top_tickers)
                 )
-                evidence.extend(live_evidence)
-                research_meta["search_queries"] = search_queries
-                research_meta["live_search_succeeded"] = bool(live_evidence)
+            except FinPilotException:
+                raise
             except Exception as exc:
-                logger.warning("BYOK Google Search research unavailable: %s", type(exc).__name__)
-                limitations.append(
-                    "A Google Gemini API key was supplied, but live Google Search research was unavailable; "
-                    "the agent continued with the self-contained RAG and portfolio evidence paths."
+                logger.warning("BYOK Google Search research failed: %s", type(exc).__name__)
+                raise FinPilotException(
+                    message=(
+                        "Live Google Search was requested with the supplied Gemini API key, but the search failed. "
+                        "No fallback strategy was generated. Check that the key is valid and that Gemini Grounding "
+                        "with Google Search is enabled for the key, then try again."
+                    ),
+                    status_code=502,
+                ) from exc
+
+            if not live_evidence or not search_queries:
+                raise FinPilotException(
+                    message=(
+                        "A Gemini API key was supplied, but verified Google Search evidence was not returned. "
+                        "No fallback strategy was generated."
+                    ),
+                    status_code=502,
                 )
+            evidence.extend(live_evidence)
+            research_meta["search_queries"] = search_queries
+            research_meta["live_search_succeeded"] = True
 
         # Hydrate deterministic portfolio engines using trusted prices/profiles only.
         hydrated: list[Holding] = []

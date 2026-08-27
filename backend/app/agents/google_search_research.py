@@ -113,6 +113,19 @@ class GoogleSearchResearch:
             citations, queries = self._extract_citations(candidate)
             if not text:
                 raise FinPilotException(message="Google Search grounding returned no research text", status_code=502)
+            # A BYOK request is advertised as *live Google Search*. Do not accept a
+            # model-only answer as live research. Grounding metadata must prove that
+            # a web search ran and must provide at least one retrievable web source.
+            if not queries:
+                raise FinPilotException(
+                    message="Gemini returned an answer but no Google Search query metadata; live search was not verified",
+                    status_code=502,
+                )
+            if not citations:
+                raise FinPilotException(
+                    message="Google Search grounding returned no web citations; live research was not verified",
+                    status_code=502,
+                )
             return GoogleResearchResult(
                 text=text,
                 citations=citations,
